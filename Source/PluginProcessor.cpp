@@ -124,6 +124,57 @@ void SpiritTuneAudioProcessor::setManualNoteOffset(int midiNote, float semitones
     edits.setProperty("note" + juce::String(midiNote), bounded, nullptr);
 }
 
+bool SpiritTuneAudioProcessor::setPhraseNoteOffset(std::uint64_t startSample,
+                                                    std::uint64_t endSample,
+                                                    int midiNote, float semitones) noexcept
+{
+    if (endSample < startSample || midiNote < 0 || midiNote >= 128 || !std::isfinite(semitones))
+        return false;
+    const float bounded = juce::jlimit(-12.0f, 12.0f, semitones);
+    if (!tuner.setPhraseNoteOffset(startSample, endSample, midiNote, bounded))
+        return false;
+
+    auto edits = parameters.state.getChildWithName("PhraseNoteEdits");
+    if (!edits.isValid())
+    {
+        edits = juce::ValueTree("PhraseNoteEdits");
+        parameters.state.addChild(edits, -1, nullptr);
+    }
+
+    juce::ValueTree entry("Edit");
+    entry.setProperty("start", juce::String(static_cast<juce::int64>(startSample)), nullptr);
+    entry.setProperty("end", juce::String(static_cast<juce::int64>(endSample)), nullptr);
+    entry.setProperty("note", midiNote, nullptr);
+    entry.setProperty("semitones", bounded, nullptr);
+
+    for (int i = edits.getNumChildren() - 1; i >= 0; --i)
+    {
+        const auto old = edits.getChild(i);
+        if (old.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
+            && old.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample)
+            && static_cast<int>(old.getProperty("note")) == midiNote)
+            edits.removeChild(i, nullptr);
+    }
+    edits.addChild(entry, -1, nullptr);
+    return true;
+}
+
+float SpiritTuneAudioProcessor::getPhraseNoteOffset(std::uint64_t startSample,
+                                                     std::uint64_t endSample,
+                                                     int midiNote) const noexcept
+{
+    const auto edits = parameters.state.getChildWithName("PhraseNoteEdits");
+    for (int i = 0; i < edits.getNumChildren(); ++i)
+    {
+        const auto entry = edits.getChild(i);
+        if (entry.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
+            && entry.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample)
+            && static_cast<int>(entry.getProperty("note")) == midiNote)
+            return static_cast<float>(entry.getProperty("semitones"));
+    }
+    return 0.0f;
+}
+
 float SpiritTuneAudioProcessor::getManualNoteOffset(int midiNote) const noexcept
 {
     if (midiNote < 0 || midiNote >= 128)
@@ -157,6 +208,20 @@ void SpiritTuneAudioProcessor::setStateInformation(const void* data, int sizeInB
             ? static_cast<float>(edits.getProperty(property)) : 0.0f;
         tuner.setManualNoteOffset(note, std::isfinite(offset)
             ? juce::jlimit(-12.0f, 12.0f, offset) : 0.0f);
+    }
+
+    const auto phraseEdits = parameters.state.getChildWithName("PhraseNoteEdits");
+    for (int i = 0; i < phraseEdits.getNumChildren(); ++i)
+    {
+        const auto entry = phraseEdits.getChild(i);
+        const auto start = entry.getProperty("start").toString().getLargeIntValue();
+        const auto end = entry.getProperty("end").toString().getLargeIntValue();
+        const int note = static_cast<int>(entry.getProperty("note"));
+        const float offset = static_cast<float>(entry.getProperty("semitones"));
+        if (start >= 0 && end >= start && note >= 0 && note < 128 && std::isfinite(offset))
+            tuner.setPhraseNoteOffset(static_cast<std::uint64_t>(start),
+                                      static_cast<std::uint64_t>(end), note,
+                                      juce::jlimit(-12.0f, 12.0f, offset));
     }
 }
 
