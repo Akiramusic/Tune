@@ -52,3 +52,13 @@ target_link_libraries(SpiritTune PRIVATE
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags
 )
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(SpiritTune_PitchTests
+        Tests/PitchEngineTests.cpp
+        Source/PitchEngine.cpp
+    )
+    target_compile_features(SpiritTune_PitchTests PRIVATE cxx_std_17)
+    add_test(NAME SpiritTune_PitchTests COMMAND SpiritTune_PitchTests)
+endif()
