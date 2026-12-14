@@ -70,11 +70,15 @@ void RealtimeTuner::reset() noexcept
     smoothedCorrection = 0.0f;
     smoothedFormantSemitones = 0.0f;
     activeTargetNote = -1.0f;
+    pitchCentreMidi = -1.0f;
+    vibratoDeviationHistory.fill(0.0f);
+    vibratoHistoryWritePosition = 0;
+    vibratoHistoryCount = 0;
     shifter.reset();
 }
 
 void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float tracking,
-                                       float minimumHz, float maximumHz) noexcept
+                                       float vibratoPreserve, float minimumHz, float maximumHz) noexcept
 {
     for (std::size_t i = 0; i < analysisFrame.size(); ++i)
         analysisFrame[i] = analysisRing[(static_cast<std::size_t>(analysisWritePosition) + i)
@@ -86,19 +90,77 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
     {
         samplesSinceVoice = 0;
         const float newTarget = static_cast<float>(latestPitch.quantizedMidiNote);
-        if (activeTargetNote >= 0.0f && std::abs(newTarget - activeTargetNote) < 0.35f)
+        const bool sameNote = activeTargetNote >= 0.0f
+                           && std::abs(newTarget - activeTargetNote) < 0.35f;
+        if (sameNote)
             sustainedNoteSamples += analysisInterval;
         else
+        {
             sustainedNoteSamples = 0;
+            pitchCentreMidi = latestPitch.midiNote;
+            vibratoDeviationHistory.fill(0.0f);
+            vibratoHistoryWritePosition = 0;
+            vibratoHistoryCount = 0;
+        }
 
         activeTargetNote = newTarget;
-        targetCorrection = latestPitch.correctionSemitones;
+
+        // Track the slowly moving centre of the sung note, then preserve only
+        // the periodic pitch motion around that centre. This avoids treating
+        // ordinary scoops or note transitions as vibrato.
+        if (pitchCentreMidi < 0.0f)
+            pitchCentreMidi = latestPitch.midiNote;
+        const float centreCoefficient = std::exp(-static_cast<float>(analysisInterval)
+                                                  / (static_cast<float>(analysisRateHz) * 0.18f));
+        pitchCentreMidi = latestPitch.midiNote
+                        + centreCoefficient * (pitchCentreMidi - latestPitch.midiNote);
+        const float vibratoDeviation = latestPitch.midiNote - pitchCentreMidi;
+        vibratoDeviationHistory[static_cast<std::size_t>(vibratoHistoryWritePosition)] = vibratoDeviation;
+        vibratoHistoryWritePosition = (vibratoHistoryWritePosition + 1)
+                                    % static_cast<int>(vibratoDeviationHistory.size());
+        vibratoHistoryCount = std::min(vibratoHistoryCount + 1,
+                                       static_cast<int>(vibratoDeviationHistory.size()));
+
+        float minimumDeviation = 0.0f;
+        float maximumDeviation = 0.0f;
+        int directionChanges = 0;
+        int previousDirection = 0;
+        if (vibratoHistoryCount >= 8)
+        {
+            for (int i = 0; i < vibratoHistoryCount; ++i)
+            {
+                const int index = (vibratoHistoryWritePosition - vibratoHistoryCount + i
+                                   + static_cast<int>(vibratoDeviationHistory.size()))
+                                  % static_cast<int>(vibratoDeviationHistory.size());
+                const float value = vibratoDeviationHistory[static_cast<std::size_t>(index)];
+                minimumDeviation = std::min(minimumDeviation, value);
+                maximumDeviation = std::max(maximumDeviation, value);
+                const int direction = value > 0.035f ? 1 : (value < -0.035f ? -1 : 0);
+                if (direction != 0)
+                {
+                    if (previousDirection != 0 && direction != previousDirection)
+                        ++directionChanges;
+                    previousDirection = direction;
+                }
+            }
+        }
+
+        const bool vibratoDetected = vibratoHistoryCount >= 8
+                                  && directionChanges >= 2
+                                  && maximumDeviation - minimumDeviation >= 0.12f;
+        const float preserveAmount = std::clamp(vibratoPreserve, 0.0f, 100.0f) / 100.0f;
+        const float preservedMotion = vibratoDetected ? vibratoDeviation * preserveAmount : 0.0f;
+        targetCorrection = latestPitch.correctionSemitones - preservedMotion;
         hasTarget = true;
     }
     else if (hasTarget && samplesSinceVoice > static_cast<int>(sampleRateHz * 0.08))
     {
         targetCorrection = 0.0f;
         activeTargetNote = -1.0f;
+        pitchCentreMidi = -1.0f;
+        vibratoDeviationHistory.fill(0.0f);
+        vibratoHistoryWritePosition = 0;
+        vibratoHistoryCount = 0;
         sustainedNoteSamples = 0;
         hasTarget = false;
     }
@@ -184,7 +246,8 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                             case 2: minimumHz = 55.0f;  maximumHz = 450.0f;  break;
                             default: break;
                         }
-                        analyseLatestFrame(key, scale, flexTune * hyperpopTightening, tracking, minimumHz, maximumHz);
+                        analyseLatestFrame(key, scale, flexTune * hyperpopTightening, tracking,
+                                           vibratoPreserve, minimumHz, maximumHz);
                     }
                     samplesUntilAnalysis = analysisInterval;
                 }
@@ -193,9 +256,8 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
 
         const float humanizeMs = sustainedNoteSamples > static_cast<int>(analysisRateHz * 0.25)
             ? std::clamp(humanize, 0.0f, 100.0f) * 0.8f : 0.0f;
-        const float vibratoSmoothingMs = std::clamp(vibratoPreserve, 0.0f, 100.0f) * 0.35f;
         const float effectiveRetuneMs = hardTuneMode ? 0.0f
-            : std::clamp(retuneSpeedMs, 0.0f, 100.0f) * hyperpopTightening + humanizeMs + vibratoSmoothingMs;
+            : std::clamp(retuneSpeedMs, 0.0f, 100.0f) * hyperpopTightening + humanizeMs;
 
         if (effectiveRetuneMs <= 0.01f)
         {
