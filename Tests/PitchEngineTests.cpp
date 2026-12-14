@@ -25,6 +25,16 @@ int main()
     assert(spirit::PitchEngine::quantizeMidi(70, 9, 1) == 69); // A# -> A in A minor
     assert(spirit::PitchEngine::quantizeMidi(70, 9, 2) == 70); // Chromatic keeps the note
 
+    // The same detector must work at common high-rate DAW sessions.
+    std::array<float, 8192> highRateTone {};
+    for (std::size_t i = 0; i < highRateTone.size(); ++i)
+        highRateTone[i] = 0.5f * std::sin(2.0 * 3.14159265358979323846 * 220.0
+                                          * static_cast<double>(i) / 96000.0);
+    const auto highRate = engine.analyse(highRateTone.data(), highRateTone.size(),
+                                         96000.0, 9, 1, 0.0f, 50.0f);
+    assert(highRate.voiced);
+    assert(std::abs(highRate.frequencyHz - 220.0f) < 3.0f);
+
     tone.fill(0.0f);
     const auto silence = engine.analyse(tone.data(), tone.size(), sampleRate, 9, 1);
     assert(!silence.voiced);
