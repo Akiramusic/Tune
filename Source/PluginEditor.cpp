@@ -92,7 +92,59 @@ void SpiritTuneAudioProcessorEditor::timerCallback()
         receivedFrame = true;
     }
     if (receivedFrame)
+    {
+        updateLocalPitchInsight();
         repaint(24, 420, 752, 140);
+    }
+}
+
+void SpiritTuneAudioProcessorEditor::updateLocalPitchInsight()
+{
+    // Transparent, deterministic on-device diagnostics. This is the first
+    // local SPIRIT AI layer; it uses no network and never runs in processBlock.
+    constexpr std::size_t framesToInspect = 128;
+    const std::size_t count = std::min(pitchHistoryCount, framesToInspect);
+    double confidenceSum = 0.0;
+    double absoluteDeviationSum = 0.0;
+    float minimumDeviation = 1000.0f;
+    float maximumDeviation = -1000.0f;
+    std::size_t voicedCount = 0;
+
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const std::size_t index = (pitchHistoryWrite + pitchHistoryCapacity
+                                  - 1 - i) % pitchHistoryCapacity;
+        const auto& frame = pitchHistory[index];
+        if (!frame.voiced || frame.targetMidiNote < 0)
+            continue;
+
+        const float deviation = frame.midiNote - static_cast<float>(frame.targetMidiNote);
+        confidenceSum += frame.confidence;
+        absoluteDeviationSum += std::abs(deviation);
+        minimumDeviation = std::min(minimumDeviation, deviation);
+        maximumDeviation = std::max(maximumDeviation, deviation);
+        ++voicedCount;
+    }
+
+    if (voicedCount < 8)
+    {
+        localPitchInsight = "Waiting for a stable vocal signal...";
+        return;
+    }
+
+    const double averageConfidence = confidenceSum / static_cast<double>(voicedCount);
+    const double averageDeviationCents = 100.0 * absoluteDeviationSum
+                                       / static_cast<double>(voicedCount);
+    const float pitchRange = maximumDeviation - minimumDeviation;
+
+    if (averageConfidence < 0.55)
+        localPitchInsight = "Low pitch confidence — reduce bleed or improve the input level.";
+    else if (averageDeviationCents > 38.0 && pitchRange < 0.55f)
+        localPitchInsight = "Possible pitch drift — try a faster Retune setting.";
+    else if (pitchRange > 0.75f)
+        localPitchInsight = "Wide pitch movement — review Vibrato and Flex-Tune.";
+    else
+        localPitchInsight = "Pitch tracking looks stable.";
 }
 
 void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
@@ -105,9 +157,13 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
     g.setFont(juce::Font(12.0f, juce::Font::bold));
     g.drawText("PITCH EDITOR", 40, 426, 150, 16, juce::Justification::left);
     g.setColour(juce::Colour(0xff777783));
-    g.setFont(juce::Font(10.0f));
-    g.drawText("LIVE CAPTURE  /  NOTE TRACKING", 565, 426, 195, 16,
-               juce::Justification::right);
+    g.setFont(juce::Font(9.0f));
+    g.drawText("SPIRIT AI  /  LOCAL RULES", 190, 426, 160, 16,
+               juce::Justification::left);
+    g.setColour(juce::Colour(0xffb8b8c2));
+    g.setFont(juce::Font(9.0f));
+    g.drawText(localPitchInsight, 350, 426, 410, 16,
+               juce::Justification::right, true);
 
     const auto plot = panel.reduced(12.0f, 12.0f);
     constexpr float lowestMidi = 36.0f;
