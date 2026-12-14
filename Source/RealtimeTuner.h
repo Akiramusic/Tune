@@ -36,9 +36,9 @@ public:
 
     int getLatencySamples() const noexcept;
     bool tryPopPitchFrame(PitchFrame& frame) noexcept;
-    void setManualNoteOffset(int midiNote, float semitones, double startPpq = std::numeric_limits<double>::quiet_NaN(), double endPpq = std::numeric_limits<double>::quiet_NaN()) noexcept;
+    void setManualNoteOffset(int midiNote, float semitones) noexcept;
     bool setPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
-                             int midiNote, float semitones) noexcept;
+                             int midiNote, float semitones, double startPpq = std::numeric_limits<double>::quiet_NaN(), double endPpq = std::numeric_limits<double>::quiet_NaN()) noexcept;
     float getPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
                               int midiNote, double startPpq = std::numeric_limits<double>::quiet_NaN(), double endPpq = std::numeric_limits<double>::quiet_NaN()) const noexcept;
     bool setPhraseNoteBypassed(std::uint64_t startSample, std::uint64_t endSample,
