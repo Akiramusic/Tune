@@ -80,6 +80,32 @@ void RealtimeTuner::reset() noexcept
     shifter.reset();
 }
 
+void RealtimeTuner::resetPitchTracking() noexcept
+{
+    // A seek/loop can place unrelated audio next to the previous analysis
+    // window. Clear detector history and correction state, but leave the
+    // time-stretcher's delay line intact to avoid an unnecessary audio cut.
+    analysisRing.fill(0.0f);
+    analysisFrame.fill(0.0f);
+    analysisWritePosition = 0;
+    samplesUntilAnalysis = analysisInterval;
+    samplesSinceVoice = 0;
+    decimationCounter = 0;
+    antiAliasHistory.fill(0.0f);
+    antiAliasWritePosition = 0;
+    analysisReady = false;
+    hasTarget = false;
+    latestPitch = {};
+    targetCorrection = 0.0f;
+    smoothedCorrection = 0.0f;
+    activeTargetNote = -1.0f;
+    pitchCentreMidi = -1.0f;
+    sustainedNoteSamples = 0;
+    vibratoDeviationHistory.fill(0.0f);
+    vibratoHistoryWritePosition = 0;
+    vibratoHistoryCount = 0;
+}
+
 void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float tracking,
                                        float vibratoPreserve, float minimumHz, float maximumHz) noexcept
 {
@@ -277,7 +303,13 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
     // This keeps phrase edits attached to the arrangement across seeks and loops.
     // If the host cannot provide a position, retain the monotonic local clock.
     if (hostStartSample >= 0)
-        sampleClock = static_cast<std::uint64_t>(hostStartSample);
+    {
+        const auto hostSample = static_cast<std::uint64_t>(hostStartSample);
+        if (hasHostClock && hostSample != sampleClock)
+            resetPitchTracking();
+        sampleClock = hostSample;
+        hasHostClock = true;
+    }
 
     const int samples = audio.getNumSamples();
     const int channels = std::min(channelCount, audio.getNumChannels());
