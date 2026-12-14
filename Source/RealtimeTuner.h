@@ -36,13 +36,13 @@ public:
 
     int getLatencySamples() const noexcept;
     bool tryPopPitchFrame(PitchFrame& frame) noexcept;
-    void setManualNoteOffset(int midiNote, float semitones) noexcept;
+    void setManualNoteOffset(int midiNote, float semitones, double startPpq = std::numeric_limits<double>::quiet_NaN(), double endPpq = std::numeric_limits<double>::quiet_NaN()) noexcept;
     bool setPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
                              int midiNote, float semitones) noexcept;
     float getPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
-                              int midiNote) const noexcept;
+                              int midiNote, double startPpq = std::numeric_limits<double>::quiet_NaN(), double endPpq = std::numeric_limits<double>::quiet_NaN()) const noexcept;
     bool setPhraseNoteBypassed(std::uint64_t startSample, std::uint64_t endSample,
-                               int midiNote, bool bypassed) noexcept;
+                               int midiNote, bool bypassed, double startPpq = std::numeric_limits<double>::quiet_NaN(), double endPpq = std::numeric_limits<double>::quiet_NaN()) noexcept;
 
 private:
     void analyseLatestFrame(int key, int scale, float flexTune, float tracking, float vibratoPreserve,
@@ -92,6 +92,9 @@ private:
         std::atomic<int> midiNote { -1 };
         std::atomic<float> semitones { 0.0f };
         std::atomic<bool> bypassed { false };
+        std::atomic<double> startPpq { std::numeric_limits<double>::quiet_NaN() };
+        std::atomic<double> endPpq { std::numeric_limits<double>::quiet_NaN() };
+        std::atomic<bool> hasPpq { false };
         std::atomic<bool> enabled { false };
     };
     static constexpr std::size_t phraseEditCapacity = 64;
