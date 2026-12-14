@@ -1,43 +1,67 @@
 #include "../Source/PitchEngine.h"
 
 #include <array>
-#include <cassert>
 #include <cmath>
 #include <iostream>
 
+namespace
+{
+bool check(bool condition, const char* message)
+{
+    if (!condition)
+        std::cerr << "FAILED: " << message << '\n';
+    return condition;
+}
+}
+
 int main()
 {
+    constexpr double pi = 3.14159265358979323846;
     constexpr double sampleRate = 44100.0;
     std::array<float, spirit::PitchEngine::windowSize> tone {};
     for (std::size_t i = 0; i < tone.size(); ++i)
-        tone[i] = 0.5f * std::sin(2.0 * 3.14159265358979323846 * 440.0
-                                  * static_cast<double>(i) / sampleRate);
+        tone[i] = 0.5f * std::sin(2.0 * pi * 440.0 * static_cast<double>(i) / sampleRate);
 
     spirit::PitchEngine engine;
-    const auto result = engine.analyse(tone.data(), tone.size(), sampleRate, 9, 1, 0.0f);
-    assert(result.voiced);
-    assert(std::abs(result.frequencyHz - 440.0f) < 3.0f);
-    assert(std::abs(result.midiNote - 69.0f) < 0.15f);
-    assert(std::abs(result.targetMidiNote - 69.0f) < 0.15f);
+    const auto a4 = engine.analyse(tone.data(), tone.size(), sampleRate, 9, 1, 0.0f);
+    bool ok = true;
+    ok &= check(a4.voiced, "A4 should be detected as voiced");
+    ok &= check(std::abs(a4.frequencyHz - 440.0f) < 3.0f, "A4 frequency estimate");
+    ok &= check(std::abs(a4.midiNote - 69.0f) < 0.15f, "A4 MIDI estimate");
+    ok &= check(std::abs(a4.targetMidiNote - 69.0f) < 0.15f, "A4 should remain in A minor");
 
-    assert(spirit::PitchEngine::frequencyToMidi(440.0f) == 69);
-    assert(std::abs(spirit::PitchEngine::midiToFrequency(69.0f) - 440.0f) < 0.01f);
-    assert(spirit::PitchEngine::quantizeMidi(70, 9, 1) == 69); // A# -> A in A minor
-    assert(spirit::PitchEngine::quantizeMidi(70, 9, 2) == 70); // Chromatic keeps the note
+    ok &= check(spirit::PitchEngine::frequencyToMidi(440.0f) == 69, "440 Hz to MIDI");
+    ok &= check(spirit::PitchEngine::frequencyToMidi(0.0f) == -1, "invalid frequency guard");
+    ok &= check(std::abs(spirit::PitchEngine::midiToFrequency(69.0f) - 440.0f) < 0.01f,
+                "MIDI to frequency");
+    ok &= check(spirit::PitchEngine::quantizeMidi(70, 9, 1) == 69,
+                "A# should quantize to A in A minor");
+    ok &= check(spirit::PitchEngine::quantizeMidi(70, 9, 2) == 70,
+                "Chromatic scale should preserve the note");
 
-    // The same detector must work at common high-rate DAW sessions.
+    // Bass-range check at 55 Hz.
+    for (std::size_t i = 0; i < tone.size(); ++i)
+        tone[i] = 0.5f * std::sin(2.0 * pi * 55.0 * static_cast<double>(i) / sampleRate);
+    const auto bass = engine.analyse(tone.data(), tone.size(), sampleRate, 0, 1, 0.0f);
+    ok &= check(bass.voiced && std::abs(bass.frequencyHz - 55.0f) < 2.0f,
+                "55 Hz bass vocal detection");
+
+    // A 96 kHz host stream is analysed after safe decimation to the 48 kHz range.
     std::array<float, 8192> highRateTone {};
     for (std::size_t i = 0; i < highRateTone.size(); ++i)
-        highRateTone[i] = 0.5f * std::sin(2.0 * 3.14159265358979323846 * 220.0
+        highRateTone[i] = 0.5f * std::sin(2.0 * pi * 220.0
                                           * static_cast<double>(i) / 96000.0);
     const auto highRate = engine.analyse(highRateTone.data(), highRateTone.size(),
                                          96000.0, 9, 1, 0.0f, 50.0f);
-    assert(highRate.voiced);
-    assert(std::abs(highRate.frequencyHz - 220.0f) < 3.0f);
+    ok &= check(highRate.voiced && std::abs(highRate.frequencyHz - 220.0f) < 3.0f,
+                "A3 detection at 96 kHz");
 
     tone.fill(0.0f);
     const auto silence = engine.analyse(tone.data(), tone.size(), sampleRate, 9, 1);
-    assert(!silence.voiced);
+    ok &= check(!silence.voiced, "silence must not be classified as voiced");
+
+    if (!ok)
+        return 1;
 
     std::cout << "SPIRIT TUNE pitch engine tests passed\n";
     return 0;
