@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 #include "PluginProcessor.h"
 
 class SpiritTuneAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -17,12 +18,29 @@ public:
     void timerCallback() override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
 
 private:
     SpiritTuneAudioProcessor& audioProcessor;
 
     juce::Slider retuneSpeed, humanize, flexTune, tracking, formant, vibrato, hyperpop;
     juce::ComboBox keySelector, scaleSelector, modeSelector, inputTypeSelector;
+    juce::TextButton undoButton { "UNDO" }, redoButton { "REDO" }, bypassButton { "BYPASS" };
+    struct EditCommand
+    {
+        std::uint64_t startSample = 0, endSample = 0;
+        int midiNote = -1;
+        float beforeOffset = 0.0f, afterOffset = 0.0f;
+        bool beforeBypassed = false, afterBypassed = false;
+    };
+    std::vector<EditCommand> undoStack, redoStack;
+    bool dragChanged = false;
+    bool dragStartBypassed = false;
+    void recordEdit(const EditCommand&);
+    void applyEditState(const EditCommand&, bool useAfter);
+    void undoEdit();
+    void redoEdit();
+    void toggleSelectedBypass();
     static constexpr std::size_t pitchHistoryCapacity = 512;
     struct PitchNoteSegment
     {
