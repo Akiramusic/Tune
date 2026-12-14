@@ -89,6 +89,7 @@ private:
     std::array<PhraseEditSlot, phraseEditCapacity> phraseEdits {};
 
     void publishPitchFrame() noexcept;
+    void resetPitchTracking() noexcept;
 
     juce::AudioBuffer<float> shifterInput;
     juce::AudioBuffer<float> shifterOutput;
