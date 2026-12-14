@@ -26,6 +26,8 @@ private:
     std::size_t pitchHistoryWrite = 0;
     std::size_t pitchHistoryCount = 0;
     std::uint64_t lastSamplePosition = 0;
+    juce::String localPitchInsight { "Waiting for vocal input..." };
+    void updateLocalPitchInsight();
     void drawPitchEditor(juce::Graphics& g);
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
