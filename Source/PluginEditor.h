@@ -29,6 +29,8 @@ private:
     struct EditCommand
     {
         std::uint64_t startSample = 0, endSample = 0;
+        double startPpq = std::numeric_limits<double>::quiet_NaN();
+        double endPpq = std::numeric_limits<double>::quiet_NaN();
         int midiNote = -1;
         float beforeOffset = 0.0f, afterOffset = 0.0f;
         bool beforeBypassed = false, afterBypassed = false;
@@ -46,6 +48,8 @@ private:
     {
         std::uint64_t startSample = 0;
         std::uint64_t endSample = 0;
+        double startPpq = std::numeric_limits<double>::quiet_NaN();
+        double endPpq = std::numeric_limits<double>::quiet_NaN();
         int targetMidiNote = -1;
         float meanMidiNote = 0.0f;
         float meanConfidence = 0.0f;
@@ -58,6 +62,8 @@ private:
     int selectedTargetMidiNote = -1;
     std::uint64_t selectedStartSample = 0;
     std::uint64_t selectedEndSample = 0;
+    double selectedStartPpq = std::numeric_limits<double>::quiet_NaN();
+    double selectedEndPpq = std::numeric_limits<double>::quiet_NaN();
     float dragStartY = 0.0f;
     float dragStartOffset = 0.0f;
     std::array<spirit::PitchFrame, pitchHistoryCapacity> pitchHistory {};
