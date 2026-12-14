@@ -39,6 +39,8 @@ private:
     std::array<float, antiAliasTaps> antiAliasHistory {};
     int antiAliasWritePosition = 0;
     int channelCount = 2;
+    int analysisChannel = 0;
+    std::array<double, maximumChannels> channelEnergySmoothed {};
     int analysisWritePosition = 0;
     int samplesUntilAnalysis = analysisInterval;
     int samplesSinceVoice = 0;
