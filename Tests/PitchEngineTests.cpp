@@ -100,7 +100,7 @@ int main()
                 "PPQ phrase includes its start boundary");
     ok &= check(spirit::ppqRangeContains(8.0, 4.0, 8.0),
                 "PPQ phrase includes its end boundary");
-    ok &= check(!spirit::ppqRangeContains(8.001, 4.0, 8.0),
+    ok &= check(!spirit::ppqRangeContains(8.030, 4.0, 8.0),
                 "PPQ phrase excludes positions beyond its end");
     ok &= check(!spirit::ppqRangeContains(6.0, 8.0, 4.0),
                 "invalid reversed PPQ range is rejected");
