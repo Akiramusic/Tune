@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "RealtimeTuner.h"
 
 class SpiritTuneAudioProcessor final : public juce::AudioProcessor
 {
@@ -32,6 +33,11 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState parameters;
+
+private:
+    spirit::RealtimeTuner tuner;
+
+public:
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
