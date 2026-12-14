@@ -400,7 +400,8 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
             const float noteOffset = audioProcessor.getPhraseNoteOffset(
                 segment.startSample, segment.endSample, segment.targetMidiNote);
             const float y = yForMidi(static_cast<float>(segment.targetMidiNote) + noteOffset);
-            const bool selected = selectedTargetMidiNote == segment.targetMidiNote;
+            const bool selected = selectedTargetMidiNote == segment.targetMidiNote
+                               && selectedStartSample == segment.startSample;
             const float blockWidth = std::max(2.0f, right - left);
             const float alpha = juce::jlimit(0.18f, 0.58f, 0.18f + segment.meanConfidence * 0.4f);
             g.setColour(selected ? juce::Colour(0xffffd166) : juce::Colour(0xffc5ff48).withAlpha(alpha));
