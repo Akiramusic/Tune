@@ -38,6 +38,8 @@ public:
                              int midiNote, float semitones) noexcept;
     float getPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
                               int midiNote) const noexcept;
+    bool setPhraseNoteBypassed(std::uint64_t startSample, std::uint64_t endSample,
+                               int midiNote, bool bypassed) noexcept;
 
 private:
     void analyseLatestFrame(int key, int scale, float flexTune, float tracking, float vibratoPreserve,
@@ -83,6 +85,7 @@ private:
         std::atomic<std::uint64_t> endSample { 0 };
         std::atomic<int> midiNote { -1 };
         std::atomic<float> semitones { 0.0f };
+        std::atomic<bool> bypassed { false };
         std::atomic<bool> enabled { false };
     };
     static constexpr std::size_t phraseEditCapacity = 64;
