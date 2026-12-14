@@ -15,14 +15,14 @@ public:
 private:
     SpiritTuneAudioProcessor& audioProcessor;
 
-    juce::Slider retuneSpeed, humanize, flexTune, formant, vibrato, hyperpop;
-    juce::ComboBox keySelector, scaleSelector;
+    juce::Slider retuneSpeed, humanize, flexTune, tracking, formant, vibrato, hyperpop;
+    juce::ComboBox keySelector, scaleSelector, modeSelector;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
     std::unique_ptr<SliderAttachment> retuneAttachment, humanizeAttachment,
-        flexAttachment, formantAttachment, vibratoAttachment, hyperpopAttachment;
-    std::unique_ptr<ComboAttachment> keyAttachment, scaleAttachment;
+        flexAttachment, trackingAttachment, formantAttachment, vibratoAttachment, hyperpopAttachment;
+    std::unique_ptr<ComboAttachment> keyAttachment, scaleAttachment, modeAttachment;
 
     void styleSlider(juce::Slider&, const juce::String&);
 
