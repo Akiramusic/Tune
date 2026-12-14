@@ -439,6 +439,7 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         const std::uint64_t editProbeSample = chunkStartSample
             + static_cast<std::uint64_t>(chunkSamples / 2);
         float phraseOffset = 0.0f;
+        bool phraseBypassed = false;
         if (activeMidi >= 0 && activeMidi < 128)
         {
             for (const auto& slot : phraseEdits)
@@ -450,13 +451,18 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                 if (slot.midiNote.load(std::memory_order_relaxed) == activeMidi
                     && editProbeSample >= start && editProbeSample <= end)
                 {
-                    if (!slot.bypassed.load(std::memory_order_relaxed))
+                    phraseBypassed = slot.bypassed.load(std::memory_order_relaxed);
+                    if (!phraseBypassed)
                         phraseOffset = slot.semitones.load(std::memory_order_relaxed);
                     break;
                 }
             }
         }
-        const float requestedCorrection = targetCorrection + manualNoteOffset + phraseOffset;
+
+        // A bypassed phrase is left at its detected pitch: neither automatic
+        // scale correction nor manual offsets are applied to that note.
+        const float requestedCorrection = phraseBypassed
+            ? 0.0f : targetCorrection + manualNoteOffset + phraseOffset;
 
         if (effectiveRetuneMs <= 0.01f)
         {
