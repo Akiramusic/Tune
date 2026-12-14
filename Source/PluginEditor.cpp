@@ -43,6 +43,89 @@ SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioPr
     inputTypeAttachment = std::make_unique<ComboAttachment>(state, "inputType", inputTypeSelector);
 }
 
+bool SpiritTuneAudioProcessorEditor::getPitchPlotBounds(juce::Rectangle<float>& bounds) const noexcept
+{
+    bounds = juce::Rectangle<float>(28.0f, 444.0f, 744.0f, 106.0f).reduced(12.0f, 12.0f);
+    return true;
+}
+
+float SpiritTuneAudioProcessorEditor::pitchPlotYForMidi(float midi) const noexcept
+{
+    juce::Rectangle<float> plot;
+    getPitchPlotBounds(plot);
+    const float normalized = (midi - 36.0f) / 48.0f;
+    return plot.getBottom() - juce::jlimit(0.0f, 1.0f, normalized) * plot.getHeight();
+}
+
+void SpiritTuneAudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
+{
+    juce::Rectangle<float> plot;
+    getPitchPlotBounds(plot);
+    const auto point = event.position;
+    if (!plot.contains(point))
+        return;
+
+    const std::size_t newestIndex = pitchHistoryCount > 0
+        ? (pitchHistoryWrite + pitchHistoryCapacity - 1) % pitchHistoryCapacity : 0;
+    if (pitchHistoryCount == 0)
+        return;
+
+    const std::uint64_t newestSample = pitchHistory[newestIndex].samplePosition;
+    const double visibleSamples = std::max(8000.0, audioProcessor.getSampleRate()) * 5.0;
+    float bestDistance = 18.0f;
+    int bestNote = -1;
+
+    for (std::size_t i = 0; i < noteSegmentCount; ++i)
+    {
+        const auto& segment = noteSegments[i];
+        if (segment.startSample > newestSample
+            || newestSample - segment.endSample > static_cast<std::uint64_t>(visibleSamples))
+            continue;
+        const auto visibleStart = std::max(segment.startSample,
+            newestSample > static_cast<std::uint64_t>(visibleSamples)
+                ? newestSample - static_cast<std::uint64_t>(visibleSamples) : 0u);
+        const float leftAge = static_cast<float>(
+            static_cast<double>(newestSample - visibleStart) / visibleSamples);
+        const float rightAge = static_cast<float>(
+            static_cast<double>(newestSample - segment.endSample) / visibleSamples);
+        const float left = plot.getRight() - leftAge * plot.getWidth();
+        const float right = plot.getRight() - rightAge * plot.getWidth();
+        const float xDistance = point.x < left ? left - point.x
+                             : (point.x > right ? point.x - right : 0.0f);
+        const float yDistance = std::abs(point.y - pitchPlotYForMidi(
+            static_cast<float>(segment.targetMidiNote)
+            + manualNoteOffsets[static_cast<std::size_t>(segment.targetMidiNote)]));
+        const float distance = std::sqrt(xDistance * xDistance + yDistance * yDistance);
+        if (distance < bestDistance)
+        {
+            bestDistance = distance;
+            bestNote = segment.targetMidiNote;
+        }
+    }
+
+    if (bestNote >= 0)
+    {
+        selectedTargetMidiNote = bestNote;
+        dragStartY = point.y;
+        dragStartOffset = manualNoteOffsets[static_cast<std::size_t>(bestNote)];
+        repaint(24, 420, 752, 140);
+    }
+}
+
+void SpiritTuneAudioProcessorEditor::mouseDrag(const juce::MouseEvent& event)
+{
+    if (selectedTargetMidiNote < 0)
+        return;
+    // Eight vertical pixels per semitone gives useful precision in the compact
+    // editor. The offset is quantized to semitones for reliable note editing.
+    const float semitoneDelta = (dragStartY - event.position.y) / 8.0f;
+    const float offset = juce::jlimit(-12.0f, 12.0f,
+        std::round(dragStartOffset + semitoneDelta));
+    manualNoteOffsets[static_cast<std::size_t>(selectedTargetMidiNote)] = offset;
+    audioProcessor.setManualNoteOffset(selectedTargetMidiNote, offset);
+    repaint(24, 420, 752, 140);
+}
+
 void SpiritTuneAudioProcessorEditor::styleSlider(juce::Slider& slider, const juce::String& name)
 {
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
@@ -246,8 +329,11 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
                juce::Justification::left);
     g.setColour(juce::Colour(0xffb8b8c2));
     g.setFont(juce::Font(9.0f));
-    g.drawText(localPitchInsight, 350, 426, 410, 16,
-               juce::Justification::right, true);
+    const juce::String editStatus = selectedTargetMidiNote >= 0
+        ? "EDIT MIDI " + juce::String(selectedTargetMidiNote) + "  "
+          + juce::String(manualNoteOffsets[static_cast<std::size_t>(selectedTargetMidiNote)], 0) + " st"
+        : "CLICK + DRAG NOTE TO EDIT";
+    g.drawText(editStatus, 350, 426, 410, 16, juce::Justification::right, true);
 
     const auto plot = panel.reduced(12.0f, 12.0f);
     constexpr float lowestMidi = 36.0f;
@@ -297,11 +383,14 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
                 static_cast<double>(newestSample - segment.endSample) / visibleSamples);
             const float left = plot.getRight() - leftAge * plot.getWidth();
             const float right = plot.getRight() - rightAge * plot.getWidth();
-            const float y = yForMidi(static_cast<float>(segment.targetMidiNote));
+            const float noteOffset = manualNoteOffsets[static_cast<std::size_t>(segment.targetMidiNote)];
+            const float y = yForMidi(static_cast<float>(segment.targetMidiNote) + noteOffset);
+            const bool selected = selectedTargetMidiNote == segment.targetMidiNote;
             const float blockWidth = std::max(2.0f, right - left);
             const float alpha = juce::jlimit(0.18f, 0.58f, 0.18f + segment.meanConfidence * 0.4f);
-            g.setColour(juce::Colour(0xffc5ff48).withAlpha(alpha));
-            g.fillRoundedRectangle(left, y - 3.0f, blockWidth, 6.0f, 2.0f);
+            g.setColour(selected ? juce::Colour(0xffffd166) : juce::Colour(0xffc5ff48).withAlpha(alpha));
+            g.fillRoundedRectangle(left, y - (selected ? 4.0f : 3.0f), blockWidth,
+                                   selected ? 8.0f : 6.0f, 2.0f);
         }
     }
 
