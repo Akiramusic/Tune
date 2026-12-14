@@ -273,6 +273,24 @@ bool RealtimeTuner::setPhraseNoteOffset(std::uint64_t startSample, std::uint64_t
     return true;
 }
 
+bool RealtimeTuner::setPhraseNoteBypassed(std::uint64_t startSample,
+                                               std::uint64_t endSample,
+                                               int midiNote, bool bypassed) noexcept
+{
+    for (auto& slot : phraseEdits)
+    {
+        if (slot.enabled.load(std::memory_order_acquire)
+            && slot.startSample.load(std::memory_order_relaxed) == startSample
+            && slot.endSample.load(std::memory_order_relaxed) == endSample
+            && slot.midiNote.load(std::memory_order_relaxed) == midiNote)
+        {
+            slot.bypassed.store(bypassed, std::memory_order_release);
+            return true;
+        }
+    }
+    return false;
+}
+
 float RealtimeTuner::getPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
                                          int midiNote) const noexcept
 {
@@ -432,7 +450,8 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                 if (slot.midiNote.load(std::memory_order_relaxed) == activeMidi
                     && editProbeSample >= start && editProbeSample <= end)
                 {
-                    phraseOffset = slot.semitones.load(std::memory_order_relaxed);
+                    if (!slot.bypassed.load(std::memory_order_relaxed))
+                        phraseOffset = slot.semitones.load(std::memory_order_relaxed);
                     break;
                 }
             }
