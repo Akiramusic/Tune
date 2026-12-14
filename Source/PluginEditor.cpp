@@ -34,6 +34,18 @@ SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioPr
     modeSelector.addItemList(juce::StringArray{"Modern", "Hard Tune"}, 1);
     inputTypeSelector.addItemList(juce::StringArray{"Soprano", "Alto/Tenor", "Low Male", "Instrument"}, 1);
 
+    for (auto* button : { &undoButton, &redoButton, &bypassButton })
+    {
+        button->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff25252d));
+        button->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xffc5ff48));
+        button->setColour(juce::TextButton::textColourOffId, juce::Colour(0xffe8e8ee));
+        button->setColour(juce::TextButton::textColourOnId, juce::Colour(0xff111116));
+        addAndMakeVisible(*button);
+    }
+    undoButton.onClick = [this] { undoEdit(); };
+    redoButton.onClick = [this] { redoEdit(); };
+    bypassButton.onClick = [this] { toggleSelectedBypass(); };
+
     auto& state = audioProcessor.parameters;
     retuneAttachment = std::make_unique<SliderAttachment>(state, "retuneSpeed", retuneSpeed);
     humanizeAttachment = std::make_unique<SliderAttachment>(state, "humanize", humanize);
@@ -121,6 +133,10 @@ void SpiritTuneAudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
         dragStartY = point.y;
         dragStartOffset = audioProcessor.getPhraseNoteOffset(
             selectedStartSample, selectedEndSample, bestNote);
+        dragStartBypassed = audioProcessor.isPhraseNoteBypassed(
+            selectedStartSample, selectedEndSample, bestNote);
+        dragChanged = false;
+        bypassButton.setToggleState(dragStartBypassed, juce::dontSendNotification);
         repaint(24, 420, 752, 140);
     }
 }
@@ -134,8 +150,86 @@ void SpiritTuneAudioProcessorEditor::mouseDrag(const juce::MouseEvent& event)
     const float semitoneDelta = (dragStartY - event.position.y) / 8.0f;
     const float offset = juce::jlimit(-12.0f, 12.0f,
         std::round(dragStartOffset + semitoneDelta));
+    if (std::abs(offset - audioProcessor.getPhraseNoteOffset(
+            selectedStartSample, selectedEndSample, selectedTargetMidiNote)) > 0.001f)
+        dragChanged = true;
     audioProcessor.setPhraseNoteOffset(selectedStartSample, selectedEndSample,
                                         selectedTargetMidiNote, offset);
+    repaint(24, 420, 752, 140);
+}
+
+void SpiritTuneAudioProcessorEditor::mouseUp(const juce::MouseEvent&)
+{
+    if (selectedTargetMidiNote < 0 || !dragChanged)
+        return;
+
+    const float afterOffset = audioProcessor.getPhraseNoteOffset(
+        selectedStartSample, selectedEndSample, selectedTargetMidiNote);
+    if (std::abs(afterOffset - dragStartOffset) > 0.001f)
+        recordEdit({ selectedStartSample, selectedEndSample, selectedTargetMidiNote,
+                     dragStartOffset, afterOffset, dragStartBypassed, dragStartBypassed });
+    dragChanged = false;
+    repaint(24, 420, 752, 140);
+}
+
+void SpiritTuneAudioProcessorEditor::recordEdit(const EditCommand& command)
+{
+    undoStack.push_back(command);
+    if (undoStack.size() > 100)
+        undoStack.erase(undoStack.begin());
+    redoStack.clear();
+}
+
+void SpiritTuneAudioProcessorEditor::applyEditState(const EditCommand& command, bool useAfter)
+{
+    const float offset = useAfter ? command.afterOffset : command.beforeOffset;
+    const bool bypassed = useAfter ? command.afterBypassed : command.beforeBypassed;
+    audioProcessor.setPhraseNoteOffset(command.startSample, command.endSample,
+                                        command.midiNote, offset);
+    audioProcessor.setPhraseNoteBypassed(command.startSample, command.endSample,
+                                          command.midiNote, bypassed);
+    selectedTargetMidiNote = command.midiNote;
+    selectedStartSample = command.startSample;
+    selectedEndSample = command.endSample;
+    bypassButton.setToggleState(bypassed, juce::dontSendNotification);
+    repaint(24, 420, 752, 140);
+}
+
+void SpiritTuneAudioProcessorEditor::undoEdit()
+{
+    if (undoStack.empty())
+        return;
+    const auto command = undoStack.back();
+    undoStack.pop_back();
+    applyEditState(command, false);
+    redoStack.push_back(command);
+}
+
+void SpiritTuneAudioProcessorEditor::redoEdit()
+{
+    if (redoStack.empty())
+        return;
+    const auto command = redoStack.back();
+    redoStack.pop_back();
+    applyEditState(command, true);
+    undoStack.push_back(command);
+}
+
+void SpiritTuneAudioProcessorEditor::toggleSelectedBypass()
+{
+    if (selectedTargetMidiNote < 0)
+        return;
+    const bool before = audioProcessor.isPhraseNoteBypassed(
+        selectedStartSample, selectedEndSample, selectedTargetMidiNote);
+    const float offset = audioProcessor.getPhraseNoteOffset(
+        selectedStartSample, selectedEndSample, selectedTargetMidiNote);
+    const bool after = !before;
+    if (!audioProcessor.setPhraseNoteBypassed(selectedStartSample, selectedEndSample,
+                                               selectedTargetMidiNote, after))
+        return;
+    recordEdit({ selectedStartSample, selectedEndSample, selectedTargetMidiNote,
+                 offset, offset, before, after });
+    bypassButton.setToggleState(after, juce::dontSendNotification);
     repaint(24, 420, 752, 140);
 }
 
@@ -347,7 +441,7 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
           + juce::String(audioProcessor.getPhraseNoteOffset(
                 selectedStartSample, selectedEndSample, selectedTargetMidiNote), 0) + " st"
         : "CLICK + DRAG NOTE TO EDIT";
-    g.drawText(editStatus, 350, 426, 410, 16, juce::Justification::right, true);
+    g.drawText(editStatus, 350, 426, 150, 16, juce::Justification::right, true);
 
     const auto plot = panel.reduced(12.0f, 12.0f);
     constexpr float lowestMidi = 36.0f;
@@ -507,4 +601,7 @@ void SpiritTuneAudioProcessorEditor::resized()
     keySelector.setBounds(530, 90, 64, 30);
     scaleSelector.setBounds(602, 90, 90, 30);
     inputTypeSelector.setBounds(700, 90, 92, 30);
+    undoButton.setBounds(510, 422, 52, 20);
+    redoButton.setBounds(566, 422, 52, 20);
+    bypassButton.setBounds(622, 422, 76, 20);
 }
