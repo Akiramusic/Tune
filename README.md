@@ -9,7 +9,7 @@ A native vocal pitch-correction plugin built with C++17 and JUCE.
 - Key and scale quantization (major, minor, chromatic).
 - Sample-rate-aware analysis for common 44.1–192 kHz DAW sessions.
 - Real-time pitch shifting using Signalsmith Stretch.
-- Retune Speed, Humanize-on-sustained-notes, Flex-Tune tolerance, Tracking sensitivity, and formant shift controls.
+- Retune Speed, Humanize-on-sustained-notes, Flex-Tune tolerance, Tracking sensitivity, vibrato-preserving correction smoothing, and smoothed formant shift controls.
 - Modern response and instant Hard Tune response.
 - Parameter state saved through JUCE AudioProcessorValueTreeState.
 - Pitch detector regression tests (A4 at 44.1 kHz, A3 at 96 kHz, silence rejection, MIDI conversion and scale quantization).
