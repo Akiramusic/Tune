@@ -172,6 +172,67 @@ bool SpiritTuneAudioProcessor::setPhraseNoteOffset(std::uint64_t startSample,
     return true;
 }
 
+bool SpiritTuneAudioProcessor::setPhraseNoteBypassed(std::uint64_t startSample,
+                                                            std::uint64_t endSample,
+                                                            int midiNote, bool bypassed) noexcept
+{
+    if (endSample < startSample || midiNote < 0 || midiNote >= 128)
+        return false;
+
+    const float offset = getPhraseNoteOffset(startSample, endSample, midiNote);
+    if (!tuner.setPhraseNoteOffset(startSample, endSample, midiNote, offset)
+        || !tuner.setPhraseNoteBypassed(startSample, endSample, midiNote, bypassed))
+        return false;
+
+    auto edits = parameters.state.getChildWithName("PhraseNoteEdits");
+    if (!edits.isValid())
+    {
+        edits = juce::ValueTree("PhraseNoteEdits");
+        parameters.state.addChild(edits, -1, nullptr);
+    }
+
+    juce::ValueTree entry;
+    for (int i = 0; i < edits.getNumChildren(); ++i)
+    {
+        auto candidate = edits.getChild(i);
+        if (candidate.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
+            && candidate.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample)
+            && static_cast<int>(candidate.getProperty("note")) == midiNote)
+        {
+            entry = candidate;
+            break;
+        }
+    }
+
+    if (!entry.isValid())
+    {
+        entry = juce::ValueTree("Edit");
+        entry.setProperty("start", juce::String(static_cast<juce::int64>(startSample)), nullptr);
+        entry.setProperty("end", juce::String(static_cast<juce::int64>(endSample)), nullptr);
+        entry.setProperty("note", midiNote, nullptr);
+        entry.setProperty("semitones", offset, nullptr);
+        edits.addChild(entry, -1, nullptr);
+    }
+    entry.setProperty("bypassed", bypassed, nullptr);
+    return true;
+}
+
+bool SpiritTuneAudioProcessor::isPhraseNoteBypassed(std::uint64_t startSample,
+                                                     std::uint64_t endSample,
+                                                     int midiNote) const noexcept
+{
+    const auto edits = parameters.state.getChildWithName("PhraseNoteEdits");
+    for (int i = 0; i < edits.getNumChildren(); ++i)
+    {
+        const auto entry = edits.getChild(i);
+        if (entry.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
+            && entry.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample)
+            && static_cast<int>(entry.getProperty("note")) == midiNote)
+            return static_cast<bool>(entry.getProperty("bypassed", false));
+    }
+    return false;
+}
+
 float SpiritTuneAudioProcessor::getPhraseNoteOffset(std::uint64_t startSample,
                                                      std::uint64_t endSample,
                                                      int midiNote) const noexcept
@@ -232,9 +293,14 @@ void SpiritTuneAudioProcessor::setStateInformation(const void* data, int sizeInB
         const int note = static_cast<int>(entry.getProperty("note"));
         const float offset = static_cast<float>(entry.getProperty("semitones"));
         if (start >= 0 && end >= start && note >= 0 && note < 128 && std::isfinite(offset))
+        {
             tuner.setPhraseNoteOffset(static_cast<std::uint64_t>(start),
                                       static_cast<std::uint64_t>(end), note,
                                       juce::jlimit(-12.0f, 12.0f, offset));
+            tuner.setPhraseNoteBypassed(static_cast<std::uint64_t>(start),
+                                        static_cast<std::uint64_t>(end), note,
+                                        static_cast<bool>(entry.getProperty("bypassed", false)));
+        }
     }
 }
 
