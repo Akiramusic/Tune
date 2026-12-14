@@ -34,16 +34,16 @@ public:
 
     juce::AudioProcessorValueTreeState parameters;
     bool popPitchFrame(spirit::PitchFrame& frame) noexcept { return tuner.tryPopPitchFrame(frame); }
-    void setManualNoteOffset(int midiNote, float semitones, double startPpq = std::numeric_limits<double>::quiet_NaN(), double endPpq = std::numeric_limits<double>::quiet_NaN()) noexcept;
-    float getManualNoteOffset(int midiNote, double startPpq = std::numeric_limits<double>::quiet_NaN(), double endPpq = std::numeric_limits<double>::quiet_NaN()) const noexcept;
+    void setManualNoteOffset(int midiNote, float semitones) noexcept;
+    float getManualNoteOffset(int midiNote) const noexcept;
     bool setPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
-                             int midiNote, float semitones) noexcept;
+                             int midiNote, float semitones, double startPpq = std::numeric_limits<double>::quiet_NaN(), double endPpq = std::numeric_limits<double>::quiet_NaN()) noexcept;
     float getPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
-                              int midiNote) const noexcept;
+                              int midiNote, double startPpq = std::numeric_limits<double>::quiet_NaN(), double endPpq = std::numeric_limits<double>::quiet_NaN()) const noexcept;
     bool setPhraseNoteBypassed(std::uint64_t startSample, std::uint64_t endSample,
                                int midiNote, bool bypassed, double startPpq = std::numeric_limits<double>::quiet_NaN(), double endPpq = std::numeric_limits<double>::quiet_NaN()) noexcept;
     bool isPhraseNoteBypassed(std::uint64_t startSample, std::uint64_t endSample,
-                              int midiNote) const noexcept;
+                              int midiNote, double startPpq = std::numeric_limits<double>::quiet_NaN(), double endPpq = std::numeric_limits<double>::quiet_NaN()) const noexcept;
 
 private:
     spirit::RealtimeTuner tuner;
