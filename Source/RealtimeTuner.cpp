@@ -261,8 +261,8 @@ bool RealtimeTuner::setPhraseNoteOffset(std::uint64_t startSample, std::uint64_t
     {
         const bool slotPpq = slot.hasPpq.load(std::memory_order_relaxed);
         const bool samePpq = ppqValid && slotPpq
-            && std::abs(slot.startPpq.load(std::memory_order_relaxed) - startPpq) < 1.0e-5
-            && std::abs(slot.endPpq.load(std::memory_order_relaxed) - endPpq) < 1.0e-5;
+            && ppqPositionsMatch(slot.startPpq.load(std::memory_order_relaxed), startPpq)
+            && ppqPositionsMatch(slot.endPpq.load(std::memory_order_relaxed), endPpq);
         const bool sameSamples = !slotPpq
             && slot.startSample.load(std::memory_order_relaxed) == startSample
             && slot.endSample.load(std::memory_order_relaxed) == endSample;
@@ -491,8 +491,8 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                     continue;
                 const bool slotPpq = slot.hasPpq.load(std::memory_order_relaxed);
                 const bool editMatches = slotPpq && std::isfinite(editProbePpq)
-                    ? editProbePpq >= slot.startPpq.load(std::memory_order_relaxed)
-                      && editProbePpq <= slot.endPpq.load(std::memory_order_relaxed)
+                    ? ppqRangeContains(editProbePpq, slot.startPpq.load(std::memory_order_relaxed),
+                                      slot.endPpq.load(std::memory_order_relaxed))
                     : (editProbeSample >= slot.startSample.load(std::memory_order_relaxed)
                        && editProbeSample <= slot.endSample.load(std::memory_order_relaxed));
                 if (slot.midiNote.load(std::memory_order_relaxed) == activeMidi && editMatches)
