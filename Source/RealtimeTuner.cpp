@@ -83,88 +83,97 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                             float vibratoPreserve, float tracking, float formantSemitones,
                             bool hardTuneMode) noexcept
 {
+    constexpr int processingChunkSize = 256;
     const int samples = audio.getNumSamples();
     const int channels = std::min(channelCount, audio.getNumChannels());
     if (samples <= 0 || channels <= 0 || samples > preparedBlockSize)
         return;
 
-    // Analyse the original vocal before pitch shifting. The detector runs at a
-    // fixed cadence, independent of the host's variable audio block size.
-    const float* left = audio.getReadPointer(0);
-    const float* right = channels > 1 ? audio.getReadPointer(1) : left;
-    for (int i = 0; i < samples; ++i)
+    // Process in short chunks so a newly detected note never changes the
+    // transposition retroactively across an entire large host block.
+    for (int offset = 0; offset < samples; offset += processingChunkSize)
     {
-        const float mono = 0.5f * (left[i] + right[i]);
-        decimationAccumulator += mono;
-        ++decimationCounter;
-        ++samplesSinceVoice;
+        const int chunkSamples = std::min(processingChunkSize, samples - offset);
+        const float* left = audio.getReadPointer(0, offset);
+        const float* right = channels > 1 ? audio.getReadPointer(1, offset) : left;
 
-        if (decimationCounter >= decimationFactor)
+        // Analyse the original vocal before pitch shifting. Analysis cadence is
+        // fixed in the decimated domain, independent of host block size.
+        for (int i = 0; i < chunkSamples; ++i)
         {
-            const float decimatedSample = decimationAccumulator / static_cast<float>(decimationFactor);
-            analysisRing[static_cast<std::size_t>(analysisWritePosition)] = decimatedSample;
-            analysisWritePosition = (analysisWritePosition + 1)
-                                  % static_cast<int>(analysisRing.size());
-            decimationCounter = 0;
-            decimationAccumulator = 0.0f;
+            const float mono = 0.5f * (left[i] + right[i]);
+            decimationAccumulator += mono;
+            ++decimationCounter;
+            ++samplesSinceVoice;
 
-            if (analysisWritePosition == 0)
-                analysisReady = true;
-
-            --samplesUntilAnalysis;
-            if (samplesUntilAnalysis <= 0)
+            if (decimationCounter >= decimationFactor)
             {
-                if (analysisReady)
-                    analyseLatestFrame(key, scale, flexTune, tracking);
-                samplesUntilAnalysis = analysisInterval;
+                const float decimatedSample = decimationAccumulator
+                                            / static_cast<float>(decimationFactor);
+                analysisRing[static_cast<std::size_t>(analysisWritePosition)] = decimatedSample;
+                analysisWritePosition = (analysisWritePosition + 1)
+                                      % static_cast<int>(analysisRing.size());
+                decimationCounter = 0;
+                decimationAccumulator = 0.0f;
+
+                if (analysisWritePosition == 0)
+                    analysisReady = true;
+
+                --samplesUntilAnalysis;
+                if (samplesUntilAnalysis <= 0)
+                {
+                    if (analysisReady)
+                        analyseLatestFrame(key, scale, flexTune, tracking);
+                    samplesUntilAnalysis = analysisInterval;
+                }
             }
         }
+
+        const float humanizeMs = sustainedNoteSamples > static_cast<int>(analysisRateHz * 0.25)
+            ? std::clamp(humanize, 0.0f, 100.0f) * 0.8f : 0.0f;
+        const float vibratoSmoothingMs = std::clamp(vibratoPreserve, 0.0f, 100.0f) * 0.35f;
+        const float effectiveRetuneMs = hardTuneMode ? 0.0f
+            : std::clamp(retuneSpeedMs, 0.0f, 100.0f) + humanizeMs + vibratoSmoothingMs;
+
+        if (effectiveRetuneMs <= 0.01f)
+        {
+            smoothedCorrection = targetCorrection;
+        }
+        else
+        {
+            const float timeConstant = effectiveRetuneMs * 0.001f;
+            const float coefficient = std::exp(-static_cast<float>(chunkSamples)
+                                               / (static_cast<float>(sampleRateHz) * timeConstant));
+            smoothedCorrection = targetCorrection
+                               + coefficient * (smoothedCorrection - targetCorrection);
+        }
+
+        shifter.setTransposeSemitones(smoothedCorrection);
+
+        const float formantCoefficient = std::exp(-static_cast<float>(chunkSamples)
+                                                   / (static_cast<float>(sampleRateHz) * 0.02f));
+        const float clampedFormant = std::clamp(formantSemitones, -12.0f, 12.0f);
+        smoothedFormantSemitones = clampedFormant
+                                 + formantCoefficient * (smoothedFormantSemitones - clampedFormant);
+        if (latestPitch.voiced && latestPitch.frequencyHz > 0.0f)
+            shifter.setFormantBase(latestPitch.frequencyHz / static_cast<float>(sampleRateHz));
+        shifter.setFormantFactor(std::pow(2.0f, smoothedFormantSemitones / 12.0f));
+
+        for (int channel = 0; channel < channels; ++channel)
+        {
+            auto* in = shifterInput.getWritePointer(channel);
+            auto* out = shifterOutput.getWritePointer(channel);
+            const auto* source = audio.getReadPointer(channel, offset);
+            juce::FloatVectorOperations::copy(in, source, chunkSamples);
+            inputPointers[static_cast<std::size_t>(channel)] = in;
+            outputPointers[static_cast<std::size_t>(channel)] = out;
+        }
+
+        shifter.process(inputPointers.data(), chunkSamples, outputPointers.data(), chunkSamples);
+
+        for (int channel = 0; channel < channels; ++channel)
+            audio.copyFrom(channel, offset, shifterOutput, channel, 0, chunkSamples);
     }
-
-    const float humanizeMs = sustainedNoteSamples > static_cast<int>(analysisRateHz * 0.25)
-        ? std::clamp(humanize, 0.0f, 100.0f) * 0.8f : 0.0f;
-    const float vibratoSmoothingMs = std::clamp(vibratoPreserve, 0.0f, 100.0f) * 0.35f;
-    const float effectiveRetuneMs = hardTuneMode ? 0.0f
-        : std::clamp(retuneSpeedMs, 0.0f, 100.0f) + humanizeMs + vibratoSmoothingMs;
-
-    if (effectiveRetuneMs <= 0.01f)
-    {
-        smoothedCorrection = targetCorrection;
-    }
-    else
-    {
-        const float timeConstant = effectiveRetuneMs * 0.001f;
-        const float coefficient = std::exp(-static_cast<float>(samples)
-                                           / (static_cast<float>(sampleRateHz) * timeConstant));
-        smoothedCorrection = targetCorrection
-                           + coefficient * (smoothedCorrection - targetCorrection);
-    }
-
-    shifter.setTransposeSemitones(smoothedCorrection);
-
-    const float formantCoefficient = std::exp(-static_cast<float>(samples)
-                                               / (static_cast<float>(sampleRateHz) * 0.02f));
-    const float clampedFormant = std::clamp(formantSemitones, -12.0f, 12.0f);
-    smoothedFormantSemitones = clampedFormant
-                             + formantCoefficient * (smoothedFormantSemitones - clampedFormant);
-    if (latestPitch.voiced && latestPitch.frequencyHz > 0.0f)
-        shifter.setFormantBase(latestPitch.frequencyHz / static_cast<float>(sampleRateHz));
-    shifter.setFormantFactor(std::pow(2.0f, smoothedFormantSemitones / 12.0f));
-
-    for (int channel = 0; channel < channels; ++channel)
-    {
-        auto* in = shifterInput.getWritePointer(channel);
-        auto* out = shifterOutput.getWritePointer(channel);
-        const auto* source = audio.getReadPointer(channel);
-        juce::FloatVectorOperations::copy(in, source, samples);
-        inputPointers[static_cast<std::size_t>(channel)] = in;
-        outputPointers[static_cast<std::size_t>(channel)] = out;
-    }
-
-    shifter.process(inputPointers.data(), samples, outputPointers.data(), samples);
-
-    for (int channel = 0; channel < channels; ++channel)
-        audio.copyFrom(channel, 0, shifterOutput, channel, 0, samples);
 }
 
 int RealtimeTuner::getLatencySamples() const noexcept
