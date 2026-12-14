@@ -121,7 +121,7 @@ void SpiritTuneAudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
             segment.startPpq, segment.endPpq);
         const float displayedOffset = segmentBypassed ? 0.0f
             : audioProcessor.getPhraseNoteOffset(segment.startSample, segment.endSample,
-                                                 segment.targetMidiNote);
+                                                 segment.targetMidiNote, segment.startPpq, segment.endPpq);
         const float yDistance = std::abs(point.y - pitchPlotYForMidi(
             static_cast<float>(segment.targetMidiNote) + displayedOffset));
         const float distance = std::sqrt(xDistance * xDistance + yDistance * yDistance);
@@ -243,7 +243,7 @@ void SpiritTuneAudioProcessorEditor::toggleSelectedBypass()
     if (selectedTargetMidiNote < 0)
         return;
     const bool before = audioProcessor.isPhraseNoteBypassed(
-        selectedStartSample, selectedEndSample, selectedTargetMidiNote);
+        selectedStartSample, selectedEndSample, selectedTargetMidiNote, selectedStartPpq, selectedEndPpq);
     const float offset = audioProcessor.getPhraseNoteOffset(
         selectedStartSample, selectedEndSample, selectedTargetMidiNote);
     const bool after = !before;
