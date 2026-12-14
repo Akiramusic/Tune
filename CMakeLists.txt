@@ -1,0 +1,53 @@
+cmake_minimum_required(VERSION 3.22)
+
+project(SPIRIT_TUNE VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+include(FetchContent)
+FetchContent_Declare(
+    JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 8.0.6
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(JUCE)
+
+juce_add_plugin(SpiritTune
+    COMPANY_NAME "Akira Music"
+    BUNDLE_ID com.akiramusic.spirittune
+    PLUGIN_MANUFACTURER_CODE Akir
+    PLUGIN_CODE SpTu
+    PRODUCT_NAME "SPIRIT TUNE"
+    DESCRIPTION "Local-first vocal tuning and creative pitch plugin"
+    FORMATS AU VST3
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+)
+
+juce_generate_juce_header(SpiritTune)
+
+target_sources(SpiritTune PRIVATE
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+)
+
+target_compile_definitions(SpiritTune PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+)
+
+target_link_libraries(SpiritTune PRIVATE
+    juce::juce_audio_utils
+    juce::juce_dsp
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags
+    juce::juce_recommended_warning_flags
+)
