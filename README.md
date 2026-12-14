@@ -6,7 +6,7 @@ A native vocal pitch-correction plugin built with C++17 and JUCE.
 
 - AU and VST3 plugin targets for macOS.
 - Monophonic vocal pitch detection using a fixed-window YIN detector.
-- Key and scale quantization (major, minor, chromatic).
+- Key and scale quantization (major, minor, chromatic), plus vocal input ranges (Soprano, Alto/Tenor, Low Male, Instrument).
 - Sample-rate-aware analysis for common 44.1–192 kHz DAW sessions.
 - Real-time pitch shifting using Signalsmith Stretch.
 - Retune Speed, Humanize-on-sustained-notes, Flex-Tune tolerance, Tracking sensitivity, vibrato-preserving correction smoothing, and smoothed formant shift controls.
