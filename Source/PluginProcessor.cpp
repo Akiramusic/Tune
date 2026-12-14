@@ -84,6 +84,7 @@ void SpiritTuneAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                   value("retuneSpeed"),
                   value("humanize"),
                   value("flexTune"),
+                  value("vibrato"),
                   value("tracking"),
                   value("formant"),
                   static_cast<int>(value("mode")) == 1);
