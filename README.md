@@ -14,7 +14,7 @@ A native vocal pitch-correction plugin built with C++17 and JUCE.
 - HYPERPOP macro tightens the tuning window, accelerates retuning, and adds a restrained formant lift for a more synthetic vocal character.
 - Modern response and instant Hard Tune response.
 - Parameter state saved through JUCE AudioProcessorValueTreeState.
-- Live pitch-capture lane in the editor, fed by a bounded lock-free single-producer/single-consumer queue; the audio thread never waits for the UI.
+- Live five-second, sample-clocked pitch-capture lane in the editor, fed by a bounded lock-free single-producer/single-consumer queue; gaps and transport clock resets are handled without blocking the audio thread.
 - Pitch detector regression tests (A4 at 44.1 kHz, A3 at 96 kHz, silence rejection, MIDI conversion and scale quantization).
 
 ## Important limitations
