@@ -89,7 +89,24 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
     if (latestPitch.voiced)
     {
         samplesSinceVoice = 0;
-        const float newTarget = static_cast<float>(latestPitch.quantizedMidiNote);
+        const float candidateTarget = static_cast<float>(latestPitch.quantizedMidiNote);
+        float newTarget = candidateTarget;
+
+        // Add a small hysteresis band around scale-note boundaries. Without
+        // this, vibrato close to a boundary can make the target jump between
+        // two legal notes every analysis frame.
+        if (activeTargetNote >= 0.0f
+            && std::abs(candidateTarget - activeTargetNote) > 0.35f)
+        {
+            const float boundary = 0.5f * (candidateTarget + activeTargetNote);
+            const bool movingUp = candidateTarget > activeTargetNote;
+            const bool crossedBoundary = movingUp
+                ? latestPitch.midiNote > boundary + 0.12f
+                : latestPitch.midiNote < boundary - 0.12f;
+            if (!crossedBoundary)
+                newTarget = activeTargetNote;
+        }
+
         const bool sameNote = activeTargetNote >= 0.0f
                            && std::abs(newTarget - activeTargetNote) < 0.35f;
         if (sameNote)
@@ -150,7 +167,11 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
                                   && maximumDeviation - minimumDeviation >= 0.12f;
         const float preserveAmount = std::clamp(vibratoPreserve, 0.0f, 100.0f) / 100.0f;
         const float preservedMotion = vibratoDetected ? vibratoDeviation * preserveAmount : 0.0f;
-        targetCorrection = latestPitch.correctionSemitones - preservedMotion;
+        const float distanceToStableTarget = activeTargetNote - latestPitch.midiNote;
+        const float flexDeadZone = std::clamp(flexTune, 0.0f, 100.0f) * 0.005f;
+        const float stableCorrection = std::abs(distanceToStableTarget) > flexDeadZone
+            ? distanceToStableTarget : 0.0f;
+        targetCorrection = stableCorrection - preservedMotion;
         hasTarget = true;
     }
     else if (hasTarget && samplesSinceVoice > static_cast<int>(sampleRateHz * 0.08))
