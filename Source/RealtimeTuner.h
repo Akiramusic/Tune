@@ -14,6 +14,7 @@ namespace spirit
 struct PitchFrame
 {
     std::uint64_t samplePosition = 0;
+    double ppqPosition = -1.0;
     float midiNote = 0.0f;
     float confidence = 0.0f;
     int targetMidiNote = -1;
@@ -29,7 +30,8 @@ public:
                  int key, int scale,
                  float retuneSpeedMs, float humanize, float flexTune,
                  float vibratoPreserve, float tracking, int inputType, float formantSemitones, float hyperpop,
-                 bool hardTuneMode, std::int64_t hostStartSample = -1) noexcept;
+                 bool hardTuneMode, std::int64_t hostStartSample = -1,
+                 double hostStartPpq = -1.0, double hostBpm = -1.0) noexcept;
 
     int getLatencySamples() const noexcept;
     bool tryPopPitchFrame(PitchFrame& frame) noexcept;
@@ -78,6 +80,9 @@ private:
     std::atomic<std::uint32_t> pitchQueueRead { 0 };
     std::uint64_t sampleClock = 0;
     bool hasHostClock = false;
+    std::uint64_t ppqBlockStartSample = 0;
+    double ppqBlockStart = -1.0;
+    double ppqTempo = -1.0;
     std::array<std::atomic<float>, 128> manualNoteOffsets {};
     struct PhraseEditSlot
     {
