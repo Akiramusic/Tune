@@ -85,7 +85,7 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
     if (latestPitch.voiced)
     {
         samplesSinceVoice = 0;
-        const float newTarget = latestPitch.targetMidiNote;
+        const float newTarget = static_cast<float>(latestPitch.quantizedMidiNote);
         if (activeTargetNote >= 0.0f && std::abs(newTarget - activeTargetNote) < 0.35f)
             sustainedNoteSamples += analysisInterval;
         else
