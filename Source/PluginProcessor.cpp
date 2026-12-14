@@ -1,6 +1,8 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+#include <cmath>
+
 SpiritTuneAudioProcessor::SpiritTuneAudioProcessor()
     : AudioProcessor(BusesProperties()
         .withInput("Input", juce::AudioChannelSet::stereo(), true)
@@ -103,6 +105,36 @@ juce::AudioProcessorEditor* SpiritTuneAudioProcessor::createEditor()
     return new SpiritTuneAudioProcessorEditor(*this);
 }
 
+void SpiritTuneAudioProcessor::setManualNoteOffset(int midiNote, float semitones) noexcept
+{
+    if (midiNote < 0 || midiNote >= 128 || !std::isfinite(semitones))
+        return;
+
+    const float bounded = juce::jlimit(-12.0f, 12.0f, semitones);
+    tuner.setManualNoteOffset(midiNote, bounded);
+
+    // Store editor note corrections inside the APVTS tree so host presets and
+    // sessions recall them together with the plugin parameters.
+    auto edits = parameters.state.getChildWithName("ManualNoteEdits");
+    if (!edits.isValid())
+    {
+        edits = juce::ValueTree("ManualNoteEdits");
+        parameters.state.addChild(edits, -1, nullptr);
+    }
+    edits.setProperty("note" + juce::String(midiNote), bounded, nullptr);
+}
+
+float SpiritTuneAudioProcessor::getManualNoteOffset(int midiNote) const noexcept
+{
+    if (midiNote < 0 || midiNote >= 128)
+        return 0.0f;
+
+    const auto edits = parameters.state.getChildWithName("ManualNoteEdits");
+    const auto property = "note" + juce::String(midiNote);
+    return edits.isValid() && edits.hasProperty(property)
+        ? static_cast<float>(edits.getProperty(property)) : 0.0f;
+}
+
 void SpiritTuneAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = parameters.copyState();
@@ -113,8 +145,19 @@ void SpiritTuneAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 void SpiritTuneAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     std::unique_ptr<juce::XmlElement> xmlState(getXmlFromBinary(data, sizeInBytes));
-    if (xmlState != nullptr && xmlState->hasTagName(parameters.state.getType()))
-        parameters.replaceState(juce::ValueTree::fromXml(*xmlState));
+    if (xmlState == nullptr || !xmlState->hasTagName(parameters.state.getType()))
+        return;
+
+    parameters.replaceState(juce::ValueTree::fromXml(*xmlState));
+    const auto edits = parameters.state.getChildWithName("ManualNoteEdits");
+    for (int note = 0; note < 128; ++note)
+    {
+        const auto property = "note" + juce::String(note);
+        const float offset = edits.isValid() && edits.hasProperty(property)
+            ? static_cast<float>(edits.getProperty(property)) : 0.0f;
+        tuner.setManualNoteOffset(note, std::isfinite(offset)
+            ? juce::jlimit(-12.0f, 12.0f, offset) : 0.0f);
+    }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
