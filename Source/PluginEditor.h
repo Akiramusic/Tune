@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include "PluginProcessor.h"
 
 class SpiritTuneAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -24,6 +25,7 @@ private:
     std::array<spirit::PitchFrame, pitchHistoryCapacity> pitchHistory {};
     std::size_t pitchHistoryWrite = 0;
     std::size_t pitchHistoryCount = 0;
+    std::uint64_t lastSamplePosition = 0;
     void drawPitchEditor(juce::Graphics& g);
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
