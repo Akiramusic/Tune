@@ -57,6 +57,7 @@ private:
 
     float targetCorrection = 0.0f;
     float smoothedCorrection = 0.0f;
+    float smoothedFormantSemitones = 0.0f;
     float activeTargetNote = -1.0f;
 };
 }
