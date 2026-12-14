@@ -133,6 +133,7 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
     result.midiNote = 69.0f + 12.0f * std::log2(result.frequencyHz / 440.0f);
     const int nearestMidi = static_cast<int>(std::lround(result.midiNote));
     const int target = quantizeMidi(nearestMidi, key, scale);
+    result.quantizedMidiNote = target;
 
     // Flex-Tune leaves notes inside the selected tolerance untouched.
     const float distance = static_cast<float>(target) - result.midiNote;
