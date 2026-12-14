@@ -29,6 +29,10 @@ private:
     static constexpr int maximumChannels = 2;
 
     double sampleRateHz = 44100.0;
+    double analysisRateHz = 44100.0;
+    int decimationFactor = 1;
+    int decimationCounter = 0;
+    float decimationAccumulator = 0.0f;
     int channelCount = 2;
     int preparedBlockSize = 0;
     int analysisWritePosition = 0;
