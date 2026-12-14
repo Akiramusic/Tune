@@ -228,8 +228,9 @@ void RealtimeTuner::publishPitchFrame() noexcept
     if (next == pitchQueueRead.load(std::memory_order_acquire))
         return; // Never block the audio thread; discard if the UI falls behind.
 
-    double ppqPosition = -1.0;
-    if (ppqBlockStart >= 0.0 && ppqTempo > 0.0 && sampleClock >= ppqBlockStartSample)
+    double ppqPosition = std::numeric_limits<double>::quiet_NaN();
+    if (std::isfinite(ppqBlockStart) && std::isfinite(ppqTempo)
+        && ppqTempo > 0.0 && sampleClock >= ppqBlockStartSample)
     {
         const double elapsedSamples = static_cast<double>(sampleClock - ppqBlockStartSample);
         ppqPosition = ppqBlockStart + elapsedSamples * ppqTempo / (60.0 * sampleRateHz);
@@ -339,9 +340,10 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         hasHostClock = true;
     }
 
-    ppqBlockStart = std::isfinite(hostStartPpq) && hostStartPpq >= 0.0
-        && std::isfinite(hostBpm) && hostBpm > 0.0 ? hostStartPpq : -1.0;
-    ppqTempo = ppqBlockStart >= 0.0 ? hostBpm : -1.0;
+    ppqBlockStart = std::isfinite(hostStartPpq) && std::isfinite(hostBpm)
+        && hostBpm > 0.0 ? hostStartPpq : std::numeric_limits<double>::quiet_NaN();
+    ppqTempo = std::isfinite(ppqBlockStart)
+        ? hostBpm : std::numeric_limits<double>::quiet_NaN();
     ppqBlockStartSample = sampleClock;
 
     const int samples = audio.getNumSamples();
