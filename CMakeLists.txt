@@ -18,7 +18,7 @@ FetchContent_MakeAvailable(JUCE)
 FetchContent_Declare(
     signalsmith_stretch
     GIT_REPOSITORY https://github.com/Signalsmith-Audio/signalsmith-stretch.git
-    GIT_TAG main
+    GIT_TAG 88061fd4eda56a2353c5d65c74aa3f4ccf76f9da
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(signalsmith_stretch)
