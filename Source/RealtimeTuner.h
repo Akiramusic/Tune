@@ -23,7 +23,7 @@ public:
     int getLatencySamples() const noexcept;
 
 private:
-    void analyseLatestFrame(int key, int scale, float flexTune, float tracking,
+    void analyseLatestFrame(int key, int scale, float flexTune, float tracking, float vibratoPreserve,
                             float minimumHz, float maximumHz) noexcept;
 
     static constexpr int analysisInterval = 256;
@@ -63,5 +63,9 @@ private:
     float smoothedCorrection = 0.0f;
     float smoothedFormantSemitones = 0.0f;
     float activeTargetNote = -1.0f;
+    float pitchCentreMidi = -1.0f;
+    std::array<float, 16> vibratoDeviationHistory {};
+    int vibratoHistoryWritePosition = 0;
+    int vibratoHistoryCount = 0;
 };
 }
