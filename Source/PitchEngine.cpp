@@ -26,8 +26,6 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
     if (energy / static_cast<double>(windowSize) < 1.0e-7)
         return result;
 
-    const int minPeriod = juce_unused; // placeholder removed below
-    (void) minPeriod;
     const int lowerLag = std::max(2, static_cast<int>(sampleRate / 1000.0));
     const int upperLag = std::min(maxLag, static_cast<int>(sampleRate / 65.0));
     if (upperLag <= lowerLag || upperLag >= static_cast<int>(windowSize / 2))
@@ -105,7 +103,6 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
     }
 
     const float periodicity = normalizedDifference[static_cast<std::size_t>(bestLag)];
-    result.confidence = juce_unused;
     result.confidence = std::clamp(1.0f - periodicity, 0.0f, 1.0f);
     result.voiced = result.confidence >= 0.70f && refinedLag > 0.0f;
     if (!result.voiced)
