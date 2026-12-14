@@ -1,0 +1,58 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include "PitchEngine.h"
+#include "signalsmith-stretch.h"
+
+#include <array>
+#include <cstddef>
+
+namespace spirit
+{
+class RealtimeTuner final
+{
+public:
+    void prepare(double sampleRate, int maximumBlockSize, int channels);
+    void reset() noexcept;
+    void process(juce::AudioBuffer<float>& audio,
+                 int key, int scale,
+                 float retuneSpeedMs, float humanize, float flexTune,
+                 float tracking, float formantSemitones,
+                 bool classicMode) noexcept;
+
+    int getLatencySamples() const noexcept;
+
+private:
+    void analyseLatestFrame(int key, int scale, float flexTune, float tracking) noexcept;
+
+    static constexpr int analysisInterval = 512;
+    static constexpr int maximumChannels = 2;
+
+    double sampleRateHz = 44100.0;
+    int channelCount = 2;
+    int preparedBlockSize = 0;
+    int analysisWritePosition = 0;
+    int samplesUntilAnalysis = analysisInterval;
+    int samplesSinceVoice = 0;
+    int sustainedNoteSamples = 0;
+    bool analysisReady = false;
+    bool hasTarget = false;
+
+    std::array<float, PitchEngine::windowSize> analysisRing {};
+    std::array<float, PitchEngine::windowSize> analysisFrame {};
+
+    PitchEngine detector;
+    PitchResult latestPitch;
+
+    juce::AudioBuffer<float> shifterInput;
+    juce::AudioBuffer<float> shifterOutput;
+    std::array<float*, maximumChannels> inputPointers {};
+    std::array<float*, maximumChannels> outputPointers {};
+
+    signalsmith::stretch::SignalsmithStretch<float> shifter;
+
+    float targetCorrection = 0.0f;
+    float smoothedCorrection = 0.0f;
+    float activeTargetNote = -1.0f;
+};
+}
