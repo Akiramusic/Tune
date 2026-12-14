@@ -33,6 +33,7 @@ public:
 
     int getLatencySamples() const noexcept;
     bool tryPopPitchFrame(PitchFrame& frame) noexcept;
+    void setManualNoteOffset(int midiNote, float semitones) noexcept;
 
 private:
     void analyseLatestFrame(int key, int scale, float flexTune, float tracking, float vibratoPreserve,
@@ -70,6 +71,7 @@ private:
     std::atomic<std::uint32_t> pitchQueueWrite { 0 };
     std::atomic<std::uint32_t> pitchQueueRead { 0 };
     std::uint64_t sampleClock = 0;
+    std::array<std::atomic<float>, 128> manualNoteOffsets {};
 
     void publishPitchFrame() noexcept;
 
