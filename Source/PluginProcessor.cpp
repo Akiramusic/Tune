@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "TransportTimeline.h"
 #include "PluginEditor.h"
 
 #include <cmath>
