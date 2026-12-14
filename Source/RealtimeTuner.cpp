@@ -300,9 +300,9 @@ bool RealtimeTuner::setPhraseNoteBypassed(std::uint64_t startSample,
     {
         const bool slotPpq = slot.hasPpq.load(std::memory_order_relaxed);
         const bool samePpq = ppqValid && slotPpq
-            && std::abs(slot.startPpq.load(std::memory_order_relaxed) - startPpq) < 1.0e-5
-            && std::abs(slot.endPpq.load(std::memory_order_relaxed) - endPpq) < 1.0e-5;
-        const bool sameSamples = !ppqValid && !slotPpq
+            && ppqPositionsMatch(slot.startPpq.load(std::memory_order_relaxed), startPpq)
+            && ppqPositionsMatch(slot.endPpq.load(std::memory_order_relaxed), endPpq);
+        const bool sameSamples = (!ppqValid || !slotPpq)
             && slot.startSample.load(std::memory_order_relaxed) == startSample
             && slot.endSample.load(std::memory_order_relaxed) == endSample;
         if (slot.enabled.load(std::memory_order_acquire) && (samePpq || sameSamples)
@@ -323,9 +323,9 @@ float RealtimeTuner::getPhraseNoteOffset(std::uint64_t startSample, std::uint64_
     {
         const bool slotPpq = slot.hasPpq.load(std::memory_order_relaxed);
         const bool samePpq = ppqValid && slotPpq
-            && std::abs(slot.startPpq.load(std::memory_order_relaxed) - startPpq) < 1.0e-5
-            && std::abs(slot.endPpq.load(std::memory_order_relaxed) - endPpq) < 1.0e-5;
-        const bool sameSamples = !ppqValid && !slotPpq
+            && ppqPositionsMatch(slot.startPpq.load(std::memory_order_relaxed), startPpq)
+            && ppqPositionsMatch(slot.endPpq.load(std::memory_order_relaxed), endPpq);
+        const bool sameSamples = (!ppqValid || !slotPpq)
             && slot.startSample.load(std::memory_order_relaxed) == startSample
             && slot.endSample.load(std::memory_order_relaxed) == endSample;
         if (slot.enabled.load(std::memory_order_acquire) && (samePpq || sameSamples)
