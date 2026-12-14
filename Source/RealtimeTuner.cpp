@@ -79,7 +79,7 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
 void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                             int key, int scale,
                             float retuneSpeedMs, float humanize, float flexTune,
-                            float tracking, float formantSemitones,
+                            float vibratoPreserve, float tracking, float formantSemitones,
                             bool hardTuneMode) noexcept
 {
     const int samples = audio.getNumSamples();
@@ -122,8 +122,9 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
 
     const float humanizeMs = sustainedNoteSamples > static_cast<int>(analysisRateHz * 0.25)
         ? std::clamp(humanize, 0.0f, 100.0f) * 0.8f : 0.0f;
+    const float vibratoSmoothingMs = std::clamp(vibratoPreserve, 0.0f, 100.0f) * 0.35f;
     const float effectiveRetuneMs = hardTuneMode ? 0.0f
-        : std::clamp(retuneSpeedMs, 0.0f, 100.0f) + humanizeMs;
+        : std::clamp(retuneSpeedMs, 0.0f, 100.0f) + humanizeMs + vibratoSmoothingMs;
 
     if (effectiveRetuneMs <= 0.01f)
     {
