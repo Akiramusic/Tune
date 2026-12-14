@@ -16,7 +16,7 @@ A native vocal pitch-correction plugin built with C++17 and JUCE.
 - Parameter state saved through JUCE AudioProcessorValueTreeState.
 - Live five-second, sample-clocked pitch-capture lane in the editor, fed by a bounded lock-free single-producer/single-consumer queue; gaps and transport clock resets are handled without blocking the audio thread.
 - Fixed-capacity note segmentation in the editor: adjacent voiced frames are grouped into note blocks by target pitch and continuity, with mean pitch/confidence metadata. Blocks are drawn behind the raw pitch trace using sample-position timing; segmentation runs only on the UI thread.
-- First SPIRIT AI local-diagnostics prototype: deterministic on-device checks for low pitch confidence, possible pitch drift, and wide pitch movement. It runs on the UI timer, not in the audio callback, and makes no network calls.
+- First SPIRIT AI local-diagnostics prototype: deterministic on-device checks for low pitch confidence, the largest sustained sharp/flat note segment, possible pitch drift, and wide pitch movement. It runs on the UI timer, not in the audio callback, and makes no network calls.
 - Pitch detector regression tests (A4 at 44.1 kHz, A3 at 96 kHz, silence rejection, MIDI conversion and scale quantization).
 
 ## Important limitations
