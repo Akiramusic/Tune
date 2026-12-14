@@ -15,6 +15,8 @@ public:
     void paint(juce::Graphics&) override;
     void resized() override;
     void timerCallback() override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
 
 private:
     SpiritTuneAudioProcessor& audioProcessor;
@@ -34,6 +36,10 @@ private:
     static constexpr std::size_t noteSegmentCapacity = 128;
     std::array<PitchNoteSegment, noteSegmentCapacity> noteSegments {};
     std::size_t noteSegmentCount = 0;
+    std::array<float, 128> manualNoteOffsets {};
+    int selectedTargetMidiNote = -1;
+    float dragStartY = 0.0f;
+    float dragStartOffset = 0.0f;
     std::array<spirit::PitchFrame, pitchHistoryCapacity> pitchHistory {};
     std::size_t pitchHistoryWrite = 0;
     std::size_t pitchHistoryCount = 0;
@@ -42,6 +48,8 @@ private:
     void updateLocalPitchInsight();
     void rebuildNoteSegments();
     void drawPitchEditor(juce::Graphics& g);
+    float pitchPlotYForMidi(float midi) const noexcept;
+    bool getPitchPlotBounds(juce::Rectangle<float>& bounds) const noexcept;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
