@@ -3,7 +3,7 @@
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 
-class SpiritTuneAudioProcessorEditor final : public juce::AudioProcessorEditor
+class SpiritTuneAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit SpiritTuneAudioProcessorEditor(SpiritTuneAudioProcessor&);
@@ -11,12 +11,18 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    void timerCallback() override;
 
 private:
     SpiritTuneAudioProcessor& audioProcessor;
 
     juce::Slider retuneSpeed, humanize, flexTune, tracking, formant, vibrato, hyperpop;
     juce::ComboBox keySelector, scaleSelector, modeSelector, inputTypeSelector;
+    static constexpr std::size_t pitchHistoryCapacity = 512;
+    std::array<spirit::PitchFrame, pitchHistoryCapacity> pitchHistory {};
+    std::size_t pitchHistoryWrite = 0;
+    std::size_t pitchHistoryCount = 0;
+    void drawPitchEditor(juce::Graphics& g);
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
