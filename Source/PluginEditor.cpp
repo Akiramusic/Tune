@@ -3,7 +3,8 @@
 SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioProcessor& p)
     : AudioProcessorEditor(&p), audioProcessor(p)
 {
-    setSize(800, 440);
+    setSize(800, 570);
+    startTimerHz(30);
 
     styleSlider(retuneSpeed, "RETUNE");
     styleSlider(humanize, "HUMANIZE");
@@ -65,6 +66,101 @@ void SpiritTuneAudioProcessorEditor::paint(juce::Graphics& g)
     g.setColour(juce::Colour(0xff777783));
     g.drawText("PITCH CONTROL", 30, 96, 180, 18, juce::Justification::left);
     g.drawText("VOICE DESIGN", 30, 258, 180, 18, juce::Justification::left);
+    drawPitchEditor(g);
+}
+
+void SpiritTuneAudioProcessorEditor::timerCallback()
+{
+    spirit::PitchFrame frame;
+    bool receivedFrame = false;
+    while (audioProcessor.popPitchFrame(frame))
+    {
+        pitchHistory[pitchHistoryWrite] = frame;
+        pitchHistoryWrite = (pitchHistoryWrite + 1) % pitchHistoryCapacity;
+        pitchHistoryCount = std::min(pitchHistoryCount + 1, pitchHistoryCapacity);
+        receivedFrame = true;
+    }
+    if (receivedFrame)
+        repaint(24, 420, 752, 140);
+}
+
+void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
+{
+    const juce::Rectangle<float> panel(28.0f, 444.0f, 744.0f, 106.0f);
+    g.setColour(juce::Colour(0xff19191f));
+    g.fillRoundedRectangle(panel, 8.0f);
+
+    g.setColour(juce::Colour(0xffc5ff48));
+    g.setFont(juce::Font(12.0f, juce::Font::bold));
+    g.drawText("PITCH EDITOR", 40, 426, 150, 16, juce::Justification::left);
+    g.setColour(juce::Colour(0xff777783));
+    g.setFont(juce::Font(10.0f));
+    g.drawText("LIVE CAPTURE  /  NOTE TRACKING", 565, 426, 195, 16,
+               juce::Justification::right);
+
+    const auto plot = panel.reduced(12.0f, 12.0f);
+    constexpr float lowestMidi = 36.0f;
+    constexpr float highestMidi = 84.0f;
+    const auto yForMidi = [&plot](float midi)
+    {
+        const float normalized = (midi - lowestMidi) / (highestMidi - lowestMidi);
+        return plot.getBottom() - juce::jlimit(0.0f, 1.0f, normalized) * plot.getHeight();
+    };
+
+    g.setColour(juce::Colour(0xff303039));
+    for (int midi = 36; midi <= 84; midi += 12)
+    {
+        const float y = yForMidi(static_cast<float>(midi));
+        g.drawHorizontalLine(static_cast<int>(y), plot.getX(), plot.getRight());
+        g.setColour(juce::Colour(0xff777783));
+        g.setFont(juce::Font(9.0f));
+        const juce::String octave = juce::String(midi / 12 - 1);
+        g.drawText("C" + octave, 40, static_cast<int>(y) - 9, 22, 14,
+                   juce::Justification::left);
+        g.setColour(juce::Colour(0xff303039));
+    }
+
+    if (pitchHistoryCount == 0)
+    {
+        g.setColour(juce::Colour(0xff777783));
+        g.setFont(juce::Font(11.0f));
+        g.drawText("Play or record a vocal to see detected pitch here.",
+                   plot.toNearestInt(), juce::Justification::centred);
+        return;
+    }
+
+    juce::Path pitchPath;
+    bool pathStarted = false;
+    for (std::size_t i = 0; i < pitchHistoryCount; ++i)
+    {
+        const std::size_t index = (pitchHistoryWrite + pitchHistoryCapacity
+                                  - pitchHistoryCount + i) % pitchHistoryCapacity;
+        const auto& point = pitchHistory[index];
+        const float x = plot.getX() + (pitchHistoryCount > 1
+            ? static_cast<float>(i) / static_cast<float>(pitchHistoryCount - 1) * plot.getWidth()
+            : plot.getWidth());
+        if (!point.voiced)
+        {
+            pathStarted = false;
+            continue;
+        }
+
+        const float y = yForMidi(point.midiNote);
+        if (!pathStarted)
+        {
+            pitchPath.startNewSubPath(x, y);
+            pathStarted = true;
+        }
+        else
+            pitchPath.lineTo(x, y);
+
+        const float targetY = yForMidi(static_cast<float>(point.targetMidiNote));
+        g.setColour(juce::Colour(0xffc5ff48).withAlpha(0.35f + 0.65f * point.confidence));
+        g.fillEllipse(x - 2.0f, targetY - 2.0f, 4.0f, 4.0f);
+    }
+
+    g.setColour(juce::Colour(0xffe8e8ee));
+    g.strokePath(pitchPath, juce::PathStrokeType(1.5f));
 }
 
 void SpiritTuneAudioProcessorEditor::resized()
