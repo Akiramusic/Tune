@@ -59,6 +59,7 @@ void RealtimeTuner::reset() noexcept
     analysisWritePosition = 0;
     samplesUntilAnalysis = analysisInterval;
     samplesSinceVoice = 0;
+    sampleClock = 0;
     decimationCounter = 0;
     antiAliasHistory.fill(0.0f);
     antiAliasWritePosition = 0;
@@ -187,6 +188,32 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
         sustainedNoteSamples = 0;
         hasTarget = false;
     }
+
+    publishPitchFrame();
+}
+
+void RealtimeTuner::publishPitchFrame() noexcept
+{
+    const auto write = pitchQueueWrite.load(std::memory_order_relaxed);
+    const auto next = static_cast<std::uint32_t>((write + 1u) % pitchQueueSize);
+    if (next == pitchQueueRead.load(std::memory_order_acquire))
+        return; // Never block the audio thread; discard if the UI falls behind.
+
+    pitchQueue[write] = { sampleClock, latestPitch.midiNote, latestPitch.confidence,
+                          latestPitch.voiced ? latestPitch.quantizedMidiNote : -1,
+                          latestPitch.voiced };
+    pitchQueueWrite.store(next, std::memory_order_release);
+}
+
+bool RealtimeTuner::tryPopPitchFrame(PitchFrame& frame) noexcept
+{
+    const auto read = pitchQueueRead.load(std::memory_order_relaxed);
+    if (read == pitchQueueWrite.load(std::memory_order_acquire))
+        return false;
+    frame = pitchQueue[read];
+    pitchQueueRead.store(static_cast<std::uint32_t>((read + 1u) % pitchQueueSize),
+                         std::memory_order_release);
+    return true;
 }
 
 void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
@@ -241,6 +268,7 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
             antiAliasWritePosition = (antiAliasWritePosition + 1) % antiAliasTaps;
             ++decimationCounter;
             ++samplesSinceVoice;
+            ++sampleClock;
 
             if (decimationCounter >= decimationFactor)
             {
