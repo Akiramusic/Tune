@@ -28,14 +28,15 @@ private:
 
     static constexpr int analysisInterval = 256;
     static constexpr int maximumChannels = 2;
+    static constexpr int processingChunkSize = 256;
 
     double sampleRateHz = 44100.0;
     double analysisRateHz = 44100.0;
     int decimationFactor = 1;
     int decimationCounter = 0;
-    float decimationAccumulator = 0.0f;
+    float decimationFilterState = 0.0f;
+    float decimationFilterCoefficient = 1.0f;
     int channelCount = 2;
-    int preparedBlockSize = 0;
     int analysisWritePosition = 0;
     int samplesUntilAnalysis = analysisInterval;
     int samplesSinceVoice = 0;
