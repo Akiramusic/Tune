@@ -30,6 +30,7 @@ int main()
     ok &= check(std::abs(a4.frequencyHz - 440.0f) < 3.0f, "A4 frequency estimate");
     ok &= check(std::abs(a4.midiNote - 69.0f) < 0.15f, "A4 MIDI estimate");
     ok &= check(std::abs(a4.targetMidiNote - 69.0f) < 0.15f, "A4 should remain in A minor");
+    ok &= check(a4.quantizedMidiNote == 69, "A4 quantized note identity");
 
     ok &= check(spirit::PitchEngine::frequencyToMidi(440.0f) == 69, "440 Hz to MIDI");
     ok &= check(spirit::PitchEngine::frequencyToMidi(0.0f) == -1, "invalid frequency guard");
