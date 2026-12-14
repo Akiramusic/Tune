@@ -18,7 +18,7 @@ int main()
 {
     constexpr double pi = 3.14159265358979323846;
     constexpr double sampleRate = 44100.0;
-    std::array<float, spirit::PitchEngine::windowSize> tone {};
+    std::array<float, spirit::PitchEngine::windowSize * 2 + 2> tone {};
     for (std::size_t i = 0; i < tone.size(); ++i)
         tone[i] = 0.5f * std::sin(2.0 * pi * 440.0 * static_cast<double>(i) / sampleRate);
 
