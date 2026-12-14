@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <limits>
 
 namespace
 {
@@ -55,6 +56,27 @@ int main()
                                          96000.0, 9, 1, 0.0f, 50.0f);
     ok &= check(highRate.voiced && std::abs(highRate.frequencyHz - 220.0f) < 3.0f,
                 "A3 detection at 96 kHz");
+
+
+    // Mid-range male voice, with a little deterministic noise.
+    for (std::size_t i = 0; i < tone.size(); ++i)
+    {
+        const float fundamental = 0.42f * std::sin(2.0 * pi * 110.0
+                                                   * static_cast<double>(i) / sampleRate);
+        const float harmonic = 0.08f * std::sin(2.0 * pi * 220.0
+                                                * static_cast<double>(i) / sampleRate);
+        const float noise = 0.006f * std::sin(2.0 * pi * 1733.0
+                                              * static_cast<double>(i) / sampleRate);
+        tone[i] = fundamental + harmonic + noise;
+    }
+    const auto a2 = engine.analyse(tone.data(), tone.size(), sampleRate, 9, 1, 0.0f);
+    ok &= check(a2.voiced && std::abs(a2.frequencyHz - 110.0f) < 2.5f,
+                "A2 detection with harmonic and noise content");
+
+    tone.fill(0.0f);
+    tone[17] = std::numeric_limits<float>::quiet_NaN();
+    const auto invalidFrame = engine.analyse(tone.data(), tone.size(), sampleRate, 9, 1);
+    ok &= check(!invalidFrame.voiced, "non-finite input must be rejected");
 
     tone.fill(0.0f);
     const auto silence = engine.analyse(tone.data(), tone.size(), sampleRate, 9, 1);
