@@ -22,7 +22,7 @@ SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioPr
     }
     keySelector.addItemList(juce::StringArray{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}, 1);
     scaleSelector.addItemList(juce::StringArray{"Major", "Minor", "Chromatic"}, 1);
-    modeSelector.addItemList(juce::StringArray{"Modern", "Classic"}, 1);
+    modeSelector.addItemList(juce::StringArray{"Modern", "Hard Tune"}, 1);
 
     auto& state = audioProcessor.parameters;
     retuneAttachment = std::make_unique<SliderAttachment>(state, "retuneSpeed", retuneSpeed);
