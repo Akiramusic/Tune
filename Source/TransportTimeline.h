@@ -9,6 +9,12 @@ namespace spirit
 // quarter-note position. Host PPQ is allowed to be negative during pre-roll.
 // Invalid host tempo/position data is represented by NaN, never a fabricated
 // fallback tempo.
+inline bool ppqRangeContains(double position, double start, double end) noexcept
+{
+    return std::isfinite(position) && std::isfinite(start) && std::isfinite(end)
+        && end >= start && position >= start && position <= end;
+}
+
 inline double sampleOffsetToPpq(double blockStartPpq, double bpm,
                                 double sampleOffset, double sampleRate) noexcept
 {
