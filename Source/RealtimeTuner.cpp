@@ -11,13 +11,19 @@ void RealtimeTuner::prepare(double sampleRate, int maximumBlockSize, int channel
     decimationFactor = std::max(1, static_cast<int>(std::ceil(sampleRateHz / 24000.0)));
     analysisRateHz = sampleRateHz / static_cast<double>(decimationFactor);
     channelCount = juce::jlimit(1, maximumChannels, channels);
-    preparedBlockSize = std::max(8192, maximumBlockSize);
 
-    shifterInput.setSize(channelCount, preparedBlockSize, false, true, true);
-    shifterOutput.setSize(channelCount, preparedBlockSize, false, true, true);
+    // A one-pole anti-alias filter precedes decimation. Its cutoff tracks the
+    // analysis Nyquist region instead of relying on an unfiltered sample skip.
+    const double cutoffHz = 0.45 * analysisRateHz;
+    decimationFilterCoefficient = static_cast<float>(
+        1.0 - std::exp(-2.0 * juce::MathConstants<double>::pi * cutoffHz / sampleRateHz));
 
-    // A compact 1024-sample analysis window and 256-sample hop balance vocal clarity,
-    // transient response, and CPU. Split computation smooths real-time load.
+    // Only 256 samples are ever passed to the stretcher per call. Keeping the
+    // scratch buffers fixed avoids reallocations and supports arbitrarily large
+    // host blocks without silently bypassing the effect.
+    shifterInput.setSize(channelCount, processingChunkSize, false, true, true);
+    shifterOutput.setSize(channelCount, processingChunkSize, false, true, true);
+
     shifter.configure(channelCount, 2048, 256, true);
     reset();
 }
@@ -30,7 +36,7 @@ void RealtimeTuner::reset() noexcept
     samplesUntilAnalysis = analysisInterval;
     samplesSinceVoice = 0;
     decimationCounter = 0;
-    decimationAccumulator = 0.0f;
+    decimationFilterState = 0.0f;
     sustainedNoteSamples = 0;
     analysisReady = false;
     hasTarget = false;
@@ -45,7 +51,6 @@ void RealtimeTuner::reset() noexcept
 void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float tracking,
                                        float minimumHz, float maximumHz) noexcept
 {
-    // The ring is copied oldest-to-newest into a contiguous analysis frame.
     for (std::size_t i = 0; i < analysisFrame.size(); ++i)
         analysisFrame[i] = analysisRing[(static_cast<std::size_t>(analysisWritePosition) + i)
                                          % analysisRing.size()];
@@ -65,16 +70,12 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
         targetCorrection = latestPitch.correctionSemitones;
         hasTarget = true;
     }
-    else
+    else if (hasTarget && samplesSinceVoice > static_cast<int>(sampleRateHz * 0.08))
     {
-        // Hold the last stable correction briefly through consonants and breath gaps.
-        if (hasTarget && samplesSinceVoice > static_cast<int>(sampleRateHz * 0.08))
-        {
-            targetCorrection = 0.0f;
-            activeTargetNote = -1.0f;
-            sustainedNoteSamples = 0;
-            hasTarget = false;
-        }
+        targetCorrection = 0.0f;
+        activeTargetNote = -1.0f;
+        sustainedNoteSamples = 0;
+        hasTarget = false;
     }
 }
 
@@ -84,38 +85,45 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                             float vibratoPreserve, float tracking, int inputType, float formantSemitones,
                             bool hardTuneMode) noexcept
 {
-    constexpr int processingChunkSize = 256;
     const int samples = audio.getNumSamples();
     const int channels = std::min(channelCount, audio.getNumChannels());
-    if (samples <= 0 || channels <= 0 || samples > preparedBlockSize)
+    if (samples <= 0 || channels <= 0)
         return;
 
-    // Process in short chunks so a newly detected note never changes the
-    // transposition retroactively across an entire large host block.
     for (int offset = 0; offset < samples; offset += processingChunkSize)
     {
         const int chunkSamples = std::min(processingChunkSize, samples - offset);
-        const float* left = audio.getReadPointer(0, offset);
-        const float* right = channels > 1 ? audio.getReadPointer(1, offset) : left;
 
-        // Analyse the original vocal before pitch shifting. Analysis cadence is
-        // fixed in the decimated domain, independent of host block size.
+        // Select the stronger channel for monophonic pitch analysis. Averaging
+        // phase-opposed stereo channels can cancel the lead vocal completely.
+        const float* analysisSource = audio.getReadPointer(0, offset);
+        if (channels > 1)
+        {
+            const float* right = audio.getReadPointer(1, offset);
+            double leftEnergy = 0.0;
+            double rightEnergy = 0.0;
+            for (int i = 0; i < chunkSamples; ++i)
+            {
+                leftEnergy += static_cast<double>(analysisSource[i]) * analysisSource[i];
+                rightEnergy += static_cast<double>(right[i]) * right[i];
+            }
+            if (rightEnergy > leftEnergy)
+                analysisSource = right;
+        }
+
         for (int i = 0; i < chunkSamples; ++i)
         {
-            const float mono = 0.5f * (left[i] + right[i]);
-            decimationAccumulator += mono;
+            const float input = analysisSource[i];
+            decimationFilterState += decimationFilterCoefficient * (input - decimationFilterState);
             ++decimationCounter;
             ++samplesSinceVoice;
 
             if (decimationCounter >= decimationFactor)
             {
-                const float decimatedSample = decimationAccumulator
-                                            / static_cast<float>(decimationFactor);
-                analysisRing[static_cast<std::size_t>(analysisWritePosition)] = decimatedSample;
+                analysisRing[static_cast<std::size_t>(analysisWritePosition)] = decimationFilterState;
                 analysisWritePosition = (analysisWritePosition + 1)
                                       % static_cast<int>(analysisRing.size());
                 decimationCounter = 0;
-                decimationAccumulator = 0.0f;
 
                 if (analysisWritePosition == 0)
                     analysisReady = true;
@@ -129,10 +137,10 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                         float maximumHz = 1200.0f;
                         switch (inputType)
                         {
-                            case 0: minimumHz = 150.0f; maximumHz = 1200.0f; break; // Soprano
-                            case 1: minimumHz = 90.0f;  maximumHz = 800.0f;  break; // Alto/Tenor
-                            case 2: minimumHz = 55.0f;  maximumHz = 450.0f;  break; // Low male
-                            default: break; // Instrument / full range
+                            case 0: minimumHz = 150.0f; maximumHz = 1200.0f; break;
+                            case 1: minimumHz = 90.0f;  maximumHz = 800.0f;  break;
+                            case 2: minimumHz = 55.0f;  maximumHz = 450.0f;  break;
+                            default: break;
                         }
                         analyseLatestFrame(key, scale, flexTune, tracking, minimumHz, maximumHz);
                     }
