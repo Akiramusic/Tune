@@ -91,6 +91,7 @@ void SpiritTuneAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                   value("tracking"),
                   static_cast<int>(value("inputType")),
                   value("formant"),
+                  value("hyperpop"),
                   static_cast<int>(value("mode")) == 1);
 
     for (int channel = getTotalNumInputChannels(); channel < getTotalNumOutputChannels(); ++channel)
