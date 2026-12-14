@@ -147,7 +147,7 @@ void SpiritTuneAudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
         dragStartOffset = audioProcessor.getPhraseNoteOffset(
             selectedStartSample, selectedEndSample, bestNote, selectedStartPpq, selectedEndPpq);
         dragStartBypassed = audioProcessor.isPhraseNoteBypassed(
-            selectedStartSample, selectedEndSample, bestNote);
+            selectedStartSample, selectedEndSample, bestNote, selectedStartPpq, selectedEndPpq);
         dragChanged = false;
         bypassButton.setEnabled(true);
         bypassButton.setToggleState(dragStartBypassed, juce::dontSendNotification);
@@ -179,7 +179,7 @@ void SpiritTuneAudioProcessorEditor::mouseUp(const juce::MouseEvent&)
         return;
 
     const float afterOffset = audioProcessor.getPhraseNoteOffset(
-        selectedStartSample, selectedEndSample, selectedTargetMidiNote);
+        selectedStartSample, selectedEndSample, selectedTargetMidiNote, selectedStartPpq, selectedEndPpq);
     if (std::abs(afterOffset - dragStartOffset) > 0.001f)
         recordEdit({ selectedStartSample, selectedEndSample, selectedTargetMidiNote,
                      dragStartOffset, afterOffset, dragStartBypassed, dragStartBypassed, selectedStartPpq, selectedEndPpq });
@@ -202,9 +202,9 @@ void SpiritTuneAudioProcessorEditor::applyEditState(const EditCommand& command, 
     const float offset = useAfter ? command.afterOffset : command.beforeOffset;
     const bool bypassed = useAfter ? command.afterBypassed : command.beforeBypassed;
     audioProcessor.setPhraseNoteOffset(command.startSample, command.endSample,
-                                        command.midiNote, offset);
+                                        command.midiNote, offset, command.startPpq, command.endPpq);
     audioProcessor.setPhraseNoteBypassed(command.startSample, command.endSample,
-                                          command.midiNote, bypassed);
+                                          command.midiNote, bypassed, command.startPpq, command.endPpq);
     selectedTargetMidiNote = command.midiNote;
     selectedStartSample = command.startSample;
     selectedEndSample = command.endSample;
@@ -248,7 +248,7 @@ void SpiritTuneAudioProcessorEditor::toggleSelectedBypass()
         selectedStartSample, selectedEndSample, selectedTargetMidiNote);
     const bool after = !before;
     if (!audioProcessor.setPhraseNoteBypassed(selectedStartSample, selectedEndSample,
-                                               selectedTargetMidiNote, after))
+                                               selectedTargetMidiNote, after, selectedStartPpq, selectedEndPpq))
         return;
     recordEdit({ selectedStartSample, selectedEndSample, selectedTargetMidiNote,
                  offset, offset, before, after });
@@ -432,7 +432,6 @@ void SpiritTuneAudioProcessorEditor::rebuildNoteSegments()
         {
             current.startSample = frame.samplePosition;
             current.endSample = frame.samplePosition;
-        if (std::isfinite(frame.ppqPosition)) current.endPpq = frame.ppqPosition;
             current.startPpq = frame.ppqPosition;
             current.endPpq = frame.ppqPosition;
             current.targetMidiNote = frame.targetMidiNote;
@@ -440,6 +439,7 @@ void SpiritTuneAudioProcessorEditor::rebuildNoteSegments()
         }
 
         current.endSample = frame.samplePosition;
+        if (std::isfinite(frame.ppqPosition)) current.endPpq = frame.ppqPosition;
         if (current.frameCount < std::numeric_limits<std::uint16_t>::max())
             ++current.frameCount;
         pitchSum += frame.midiNote;
