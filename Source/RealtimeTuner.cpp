@@ -212,6 +212,50 @@ void RealtimeTuner::setManualNoteOffset(int midiNote, float semitones) noexcept
             std::clamp(semitones, -12.0f, 12.0f), std::memory_order_relaxed);
 }
 
+bool RealtimeTuner::setPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
+                                        int midiNote, float semitones) noexcept
+{
+    if (midiNote < 0 || midiNote >= 128 || endSample < startSample || !std::isfinite(semitones))
+        return false;
+
+    PhraseEditSlot* destination = nullptr;
+    for (auto& slot : phraseEdits)
+    {
+        if (slot.enabled.load(std::memory_order_acquire)
+            && slot.startSample.load(std::memory_order_relaxed) == startSample
+            && slot.endSample.load(std::memory_order_relaxed) == endSample
+            && slot.midiNote.load(std::memory_order_relaxed) == midiNote)
+        {
+            destination = &slot;
+            break;
+        }
+        if (destination == nullptr && !slot.enabled.load(std::memory_order_acquire))
+            destination = &slot;
+    }
+    if (destination == nullptr)
+        return false;
+
+    destination->enabled.store(false, std::memory_order_release);
+    destination->startSample.store(startSample, std::memory_order_relaxed);
+    destination->endSample.store(endSample, std::memory_order_relaxed);
+    destination->midiNote.store(midiNote, std::memory_order_relaxed);
+    destination->semitones.store(std::clamp(semitones, -12.0f, 12.0f), std::memory_order_relaxed);
+    destination->enabled.store(true, std::memory_order_release);
+    return true;
+}
+
+float RealtimeTuner::getPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
+                                         int midiNote) const noexcept
+{
+    for (const auto& slot : phraseEdits)
+        if (slot.enabled.load(std::memory_order_acquire)
+            && slot.startSample.load(std::memory_order_relaxed) == startSample
+            && slot.endSample.load(std::memory_order_relaxed) == endSample
+            && slot.midiNote.load(std::memory_order_relaxed) == midiNote)
+            return slot.semitones.load(std::memory_order_relaxed);
+    return 0.0f;
+}
+
 bool RealtimeTuner::tryPopPitchFrame(PitchFrame& frame) noexcept
 {
     const auto read = pitchQueueRead.load(std::memory_order_relaxed);
@@ -240,6 +284,7 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
     for (int offset = 0; offset < samples; offset += processingChunkSize)
     {
         const int chunkSamples = std::min(processingChunkSize, samples - offset);
+        const std::uint64_t chunkStartSample = sampleClock;
 
         // Analyse one channel to avoid phase cancellation. Smooth channel energy
         // and require a clear 1.5x advantage before switching, preventing the
@@ -332,7 +377,26 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         if (activeMidi >= 0 && activeMidi < static_cast<int>(manualNoteOffsets.size()))
             manualNoteOffset = manualNoteOffsets[static_cast<std::size_t>(activeMidi)]
                                    .load(std::memory_order_relaxed);
-        const float requestedCorrection = targetCorrection + manualNoteOffset;
+        const std::uint64_t editProbeSample = chunkStartSample
+            + static_cast<std::uint64_t>(chunkSamples / 2);
+        float phraseOffset = 0.0f;
+        if (activeMidi >= 0 && activeMidi < 128)
+        {
+            for (const auto& slot : phraseEdits)
+            {
+                if (!slot.enabled.load(std::memory_order_acquire))
+                    continue;
+                const auto start = slot.startSample.load(std::memory_order_relaxed);
+                const auto end = slot.endSample.load(std::memory_order_relaxed);
+                if (slot.midiNote.load(std::memory_order_relaxed) == activeMidi
+                    && editProbeSample >= start && editProbeSample <= end)
+                {
+                    phraseOffset = slot.semitones.load(std::memory_order_relaxed);
+                    break;
+                }
+            }
+        }
+        const float requestedCorrection = targetCorrection + manualNoteOffset + phraseOffset;
 
         if (effectiveRetuneMs <= 0.01f)
         {
