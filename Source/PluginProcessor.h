@@ -36,6 +36,10 @@ public:
     bool popPitchFrame(spirit::PitchFrame& frame) noexcept { return tuner.tryPopPitchFrame(frame); }
     void setManualNoteOffset(int midiNote, float semitones) noexcept;
     float getManualNoteOffset(int midiNote) const noexcept;
+    bool setPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
+                             int midiNote, float semitones) noexcept;
+    float getPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
+                              int midiNote) const noexcept;
 
 private:
     spirit::RealtimeTuner tuner;
