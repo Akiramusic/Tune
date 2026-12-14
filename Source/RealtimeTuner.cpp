@@ -12,11 +12,35 @@ void RealtimeTuner::prepare(double sampleRate, int /*maximumBlockSize*/, int cha
     analysisRateHz = sampleRateHz / static_cast<double>(decimationFactor);
     channelCount = juce::jlimit(1, maximumChannels, channels);
 
-    // A one-pole anti-alias filter precedes decimation. Its cutoff tracks the
-    // analysis Nyquist region instead of relying on an unfiltered sample skip.
-    const double cutoffHz = 0.45 * analysisRateHz;
-    decimationFilterCoefficient = static_cast<float>(
-        1.0 - std::exp(-2.0 * juce::MathConstants<double>::pi * cutoffHz / sampleRateHz));
+    // Windowed-sinc FIR low-pass before decimation. The cutoff is 90% of the
+    // post-decimation Nyquist frequency; a Blackman window controls stop-band
+    // ripple. Coefficients are prepared off the audio thread.
+    antiAliasCoefficients.fill(0.0f);
+    antiAliasHistory.fill(0.0f);
+    antiAliasWritePosition = 0;
+    if (decimationFactor > 1)
+    {
+        const double cutoff = 0.45 / static_cast<double>(decimationFactor);
+        const double centre = static_cast<double>(antiAliasTaps - 1) * 0.5;
+        double coefficientSum = 0.0;
+        for (int tap = 0; tap < antiAliasTaps; ++tap)
+        {
+            const double x = static_cast<double>(tap) - centre;
+            const double sinc = std::abs(x) < 1.0e-12
+                ? 2.0 * cutoff
+                : std::sin(2.0 * juce::MathConstants<double>::pi * cutoff * x)
+                    / (juce::MathConstants<double>::pi * x);
+            const double phase = 2.0 * juce::MathConstants<double>::pi * tap
+                               / static_cast<double>(antiAliasTaps - 1);
+            const double window = 0.42 - 0.5 * std::cos(phase) + 0.08 * std::cos(2.0 * phase);
+            const double coefficient = sinc * window;
+            antiAliasCoefficients[static_cast<std::size_t>(tap)] = static_cast<float>(coefficient);
+            coefficientSum += coefficient;
+        }
+        if (std::abs(coefficientSum) > 1.0e-12)
+            for (auto& coefficient : antiAliasCoefficients)
+                coefficient = static_cast<float>(coefficient / coefficientSum);
+    }
 
     // Only 256 samples are ever passed to the stretcher per call. Keeping the
     // scratch buffers fixed avoids reallocations and supports arbitrarily large
@@ -36,7 +60,8 @@ void RealtimeTuner::reset() noexcept
     samplesUntilAnalysis = analysisInterval;
     samplesSinceVoice = 0;
     decimationCounter = 0;
-    decimationFilterState = 0.0f;
+    antiAliasHistory.fill(0.0f);
+    antiAliasWritePosition = 0;
     sustainedNoteSamples = 0;
     analysisReady = false;
     hasTarget = false;
@@ -117,13 +142,27 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         for (int i = 0; i < chunkSamples; ++i)
         {
             const float input = analysisSource[i];
-            decimationFilterState += decimationFilterCoefficient * (input - decimationFilterState);
+            antiAliasHistory[static_cast<std::size_t>(antiAliasWritePosition)] = input;
+            antiAliasWritePosition = (antiAliasWritePosition + 1) % antiAliasTaps;
             ++decimationCounter;
             ++samplesSinceVoice;
 
             if (decimationCounter >= decimationFactor)
             {
-                analysisRing[static_cast<std::size_t>(analysisWritePosition)] = decimationFilterState;
+                float filteredSample = input;
+                if (decimationFactor > 1)
+                {
+                    double filtered = 0.0;
+                    for (int tap = 0; tap < antiAliasTaps; ++tap)
+                    {
+                        const int index = (antiAliasWritePosition - 1 - tap + antiAliasTaps)
+                                        % antiAliasTaps;
+                        filtered += static_cast<double>(antiAliasCoefficients[static_cast<std::size_t>(tap)])
+                                  * antiAliasHistory[static_cast<std::size_t>(index)];
+                    }
+                    filteredSample = static_cast<float>(filtered);
+                }
+                analysisRing[static_cast<std::size_t>(analysisWritePosition)] = filteredSample;
                 analysisWritePosition = (analysisWritePosition + 1)
                                       % static_cast<int>(analysisRing.size());
                 decimationCounter = 0;
