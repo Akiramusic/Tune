@@ -160,14 +160,20 @@ bool SpiritTuneAudioProcessor::setPhraseNoteOffset(std::uint64_t startSample,
     entry.setProperty("note", midiNote, nullptr);
     entry.setProperty("semitones", bounded, nullptr);
 
+    bool wasBypassed = false;
     for (int i = edits.getNumChildren() - 1; i >= 0; --i)
     {
         const auto old = edits.getChild(i);
         if (old.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
             && old.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample)
             && static_cast<int>(old.getProperty("note")) == midiNote)
+        {
+            wasBypassed = static_cast<bool>(old.getProperty("bypassed", false));
             edits.removeChild(i, nullptr);
+        }
     }
+    if (wasBypassed)
+        entry.setProperty("bypassed", true, nullptr);
     edits.addChild(entry, -1, nullptr);
     return true;
 }
