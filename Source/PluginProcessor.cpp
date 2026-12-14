@@ -251,6 +251,15 @@ bool SpiritTuneAudioProcessor::setPhraseNoteBypassed(std::uint64_t startSample,
         }
         edits.addChild(entry, -1, nullptr);
     }
+    // Keep the sample fallback current even when the edit is primarily
+    // anchored to PPQ, and migrate legacy sample-only entries on first edit.
+    entry.setProperty("start", juce::String(static_cast<juce::int64>(startSample)), nullptr);
+    entry.setProperty("end", juce::String(static_cast<juce::int64>(endSample)), nullptr);
+    if (std::isfinite(startPpq) && std::isfinite(endPpq) && endPpq >= startPpq)
+    {
+        entry.setProperty("startPpq", startPpq, nullptr);
+        entry.setProperty("endPpq", endPpq, nullptr);
+    }
     entry.setProperty("bypassed", bypassed, nullptr);
     return true;
 }
