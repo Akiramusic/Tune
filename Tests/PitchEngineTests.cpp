@@ -1,4 +1,5 @@
 #include "../Source/PitchEngine.h"
+#include "../Source/TransportTimeline.h"
 
 #include <array>
 #include <cmath>
@@ -82,6 +83,19 @@ int main()
     tone.fill(0.0f);
     const auto silence = engine.analyse(tone.data(), tone.size(), sampleRate, 9, 1);
     ok &= check(!silence.voiced, "silence must not be classified as voiced");
+
+    const double beatAtStart = spirit::sampleOffsetToPpq(12.0, 120.0, 0.0, 48000.0);
+    const double beatAfterOneSecond = spirit::sampleOffsetToPpq(12.0, 120.0, 48000.0, 48000.0);
+    const double negativePreRoll = spirit::sampleOffsetToPpq(-0.5, 90.0, 24000.0, 48000.0);
+    ok &= check(std::abs(beatAtStart - 12.0) < 1.0e-12, "PPQ block start");
+    ok &= check(std::abs(beatAfterOneSecond - 14.0) < 1.0e-12,
+                "PPQ advances by tempo over sample time");
+    ok &= check(std::abs(negativePreRoll - 0.25) < 1.0e-12,
+                "negative PPQ pre-roll remains valid");
+    ok &= check(std::isnan(spirit::sampleOffsetToPpq(0.0, 0.0, 10.0, 48000.0)),
+                "invalid tempo must not fabricate PPQ");
+    ok &= check(std::isnan(spirit::sampleOffsetToPpq(0.0, 120.0, 10.0, 0.0)),
+                "invalid sample rate must reject PPQ");
 
     if (!ok)
         return 1;
