@@ -208,6 +208,8 @@ void SpiritTuneAudioProcessorEditor::applyEditState(const EditCommand& command, 
     selectedTargetMidiNote = command.midiNote;
     selectedStartSample = command.startSample;
     selectedEndSample = command.endSample;
+    selectedStartPpq = command.startPpq;
+    selectedEndPpq = command.endPpq;
     bypassButton.setEnabled(true);
     bypassButton.setToggleState(bypassed, juce::dontSendNotification);
     bypassButton.setButtonText(bypassed ? "BYPASSED" : "BYPASS");
@@ -251,7 +253,7 @@ void SpiritTuneAudioProcessorEditor::toggleSelectedBypass()
                                                selectedTargetMidiNote, after, selectedStartPpq, selectedEndPpq))
         return;
     recordEdit({ selectedStartSample, selectedEndSample, selectedTargetMidiNote,
-                 offset, offset, before, after });
+                 offset, offset, before, after, selectedStartPpq, selectedEndPpq });
     bypassButton.setToggleState(after, juce::dontSendNotification);
     bypassButton.setButtonText(after ? "BYPASSED" : "BYPASS");
     repaint(24, 420, 752, 140);
@@ -524,7 +526,8 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
                     segment.startPpq, segment.endPpq);
             const float noteOffset = bypassed ? 0.0f
                 : audioProcessor.getPhraseNoteOffset(
-                    segment.startSample, segment.endSample, segment.targetMidiNote);
+                    segment.startSample, segment.endSample, segment.targetMidiNote,
+                     segment.startPpq, segment.endPpq);
             const float y = yForMidi(static_cast<float>(segment.targetMidiNote) + noteOffset);
             const bool selected = selectedTargetMidiNote == segment.targetMidiNote
                                && selectedStartSample == segment.startSample;
