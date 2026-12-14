@@ -126,7 +126,8 @@ juce::AudioProcessorEditor* SpiritTuneAudioProcessor::createEditor()
     return new SpiritTuneAudioProcessorEditor(*this);
 }
 
-void SpiritTuneAudioProcessor::setManualNoteOffset(int midiNote, float semitones) noexcept
+void SpiritTuneAudioProcessor::setManualNoteOffset(int midiNote, float semitones,
+                                                     double startPpq, double endPpq) noexcept
 {
     if (midiNote < 0 || midiNote >= 128 || !std::isfinite(semitones))
         return;
@@ -199,7 +200,8 @@ bool SpiritTuneAudioProcessor::setPhraseNoteOffset(std::uint64_t startSample,
 
 bool SpiritTuneAudioProcessor::setPhraseNoteBypassed(std::uint64_t startSample,
                                                             std::uint64_t endSample,
-                                                            int midiNote, bool bypassed) noexcept
+                                                            int midiNote, bool bypassed,
+                                                             double startPpq, double endPpq) noexcept
 {
     if (endSample < startSample || midiNote < 0 || midiNote >= 128)
         return false;
@@ -255,7 +257,7 @@ bool SpiritTuneAudioProcessor::setPhraseNoteBypassed(std::uint64_t startSample,
 
 bool SpiritTuneAudioProcessor::isPhraseNoteBypassed(std::uint64_t startSample,
                                                      std::uint64_t endSample,
-                                                     int midiNote) const noexcept
+                                                     int midiNote, double startPpq, double endPpq) const noexcept
 {
     const auto edits = parameters.state.getChildWithName("PhraseNoteEdits");
     for (int i = 0; i < edits.getNumChildren(); ++i)
@@ -284,9 +286,15 @@ float SpiritTuneAudioProcessor::getPhraseNoteOffset(std::uint64_t startSample,
     for (int i = 0; i < edits.getNumChildren(); ++i)
     {
         const auto entry = edits.getChild(i);
-        if (entry.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
-            && entry.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample)
-            && static_cast<int>(entry.getProperty("note")) == midiNote)
+        const bool ppqValid = std::isfinite(startPpq) && std::isfinite(endPpq) && endPpq >= startPpq;
+        const bool entryHasPpq = entry.hasProperty("startPpq") && entry.hasProperty("endPpq");
+        const bool samePpq = ppqValid && entryHasPpq
+            && std::abs(static_cast<double>(entry.getProperty("startPpq")) - startPpq) < 1.0e-5
+            && std::abs(static_cast<double>(entry.getProperty("endPpq")) - endPpq) < 1.0e-5;
+        const bool sameSamples = !ppqValid && !entryHasPpq
+            && entry.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
+            && entry.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample);
+        if ((samePpq || sameSamples) && static_cast<int>(entry.getProperty("note")) == midiNote)
             return static_cast<float>(entry.getProperty("semitones"));
     }
     return 0.0f;
