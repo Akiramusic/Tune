@@ -17,7 +17,7 @@ public:
     void process(juce::AudioBuffer<float>& audio,
                  int key, int scale,
                  float retuneSpeedMs, float humanize, float flexTune,
-                 float vibratoPreserve, float tracking, int inputType, float formantSemitones,
+                 float vibratoPreserve, float tracking, int inputType, float formantSemitones, float hyperpop,
                  bool hardTuneMode) noexcept;
 
     int getLatencySamples() const noexcept;
