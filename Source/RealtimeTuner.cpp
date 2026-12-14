@@ -37,6 +37,7 @@ void RealtimeTuner::reset() noexcept
     latestPitch = {};
     targetCorrection = 0.0f;
     smoothedCorrection = 0.0f;
+    smoothedFormantSemitones = 0.0f;
     activeTargetNote = -1.0f;
     shifter.reset();
 }
@@ -140,10 +141,15 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
     }
 
     shifter.setTransposeSemitones(smoothedCorrection);
+
+    const float formantCoefficient = std::exp(-static_cast<float>(samples)
+                                               / (static_cast<float>(sampleRateHz) * 0.02f));
+    const float clampedFormant = std::clamp(formantSemitones, -12.0f, 12.0f);
+    smoothedFormantSemitones = clampedFormant
+                             + formantCoefficient * (smoothedFormantSemitones - clampedFormant);
     if (latestPitch.voiced && latestPitch.frequencyHz > 0.0f)
         shifter.setFormantBase(latestPitch.frequencyHz / static_cast<float>(sampleRateHz));
-    shifter.setFormantFactor(std::pow(2.0f,
-        std::clamp(formantSemitones, -12.0f, 12.0f) / 12.0f));
+    shifter.setFormantFactor(std::pow(2.0f, smoothedFormantSemitones / 12.0f));
 
     for (int channel = 0; channel < channels; ++channel)
     {
