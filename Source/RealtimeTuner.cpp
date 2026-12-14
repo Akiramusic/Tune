@@ -1,4 +1,5 @@
 #include "RealtimeTuner.h"
+#include "TransportTimeline.h"
 
 #include <algorithm>
 #include <cmath>
@@ -233,7 +234,7 @@ void RealtimeTuner::publishPitchFrame() noexcept
         && ppqTempo > 0.0 && sampleClock >= ppqBlockStartSample)
     {
         const double elapsedSamples = static_cast<double>(sampleClock - ppqBlockStartSample);
-        ppqPosition = ppqBlockStart + elapsedSamples * ppqTempo / (60.0 * sampleRateHz);
+        ppqPosition = sampleOffsetToPpq(ppqBlockStart, ppqTempo, elapsedSamples, sampleRateHz);
     }
     pitchQueue[write] = { sampleClock, ppqPosition, latestPitch.midiNote, latestPitch.confidence,
                           latestPitch.voiced ? latestPitch.quantizedMidiNote : -1,
