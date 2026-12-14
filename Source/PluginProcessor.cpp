@@ -181,8 +181,8 @@ bool SpiritTuneAudioProcessor::setPhraseNoteOffset(std::uint64_t startSample,
         const bool oldHasPpq = old.hasProperty("startPpq") && old.hasProperty("endPpq");
         const bool incomingPpq = std::isfinite(startPpq) && std::isfinite(endPpq) && endPpq >= startPpq;
         const bool samePpq = incomingPpq && oldHasPpq
-            && std::abs(static_cast<double>(old.getProperty("startPpq")) - startPpq) < 1.0e-5
-            && std::abs(static_cast<double>(old.getProperty("endPpq")) - endPpq) < 1.0e-5;
+            && spirit::ppqPositionsMatch(static_cast<double>(old.getProperty("startPpq")), startPpq)
+            && spirit::ppqPositionsMatch(static_cast<double>(old.getProperty("endPpq")), endPpq);
         const bool sameSamples = !oldHasPpq
             && old.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
             && old.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample);
@@ -225,8 +225,8 @@ bool SpiritTuneAudioProcessor::setPhraseNoteBypassed(std::uint64_t startSample,
         const bool ppqValid = std::isfinite(startPpq) && std::isfinite(endPpq) && endPpq >= startPpq;
         const bool candidateHasPpq = candidate.hasProperty("startPpq") && candidate.hasProperty("endPpq");
         const bool samePpq = ppqValid && candidateHasPpq
-            && std::abs(static_cast<double>(candidate.getProperty("startPpq")) - startPpq) < 1.0e-5
-            && std::abs(static_cast<double>(candidate.getProperty("endPpq")) - endPpq) < 1.0e-5;
+            && spirit::ppqPositionsMatch(static_cast<double>(candidate.getProperty("startPpq")), startPpq)
+            && spirit::ppqPositionsMatch(static_cast<double>(candidate.getProperty("endPpq")), endPpq);
         const bool sameSamples = !candidateHasPpq
             && candidate.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
             && candidate.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample);
@@ -275,8 +275,8 @@ bool SpiritTuneAudioProcessor::isPhraseNoteBypassed(std::uint64_t startSample,
         const bool ppqValid = std::isfinite(startPpq) && std::isfinite(endPpq) && endPpq >= startPpq;
         const bool entryHasPpq = entry.hasProperty("startPpq") && entry.hasProperty("endPpq");
         const bool samePpq = ppqValid && entryHasPpq
-            && std::abs(static_cast<double>(entry.getProperty("startPpq")) - startPpq) < 1.0e-5
-            && std::abs(static_cast<double>(entry.getProperty("endPpq")) - endPpq) < 1.0e-5;
+            && spirit::ppqPositionsMatch(static_cast<double>(entry.getProperty("startPpq")), startPpq)
+            && spirit::ppqPositionsMatch(static_cast<double>(entry.getProperty("endPpq")), endPpq);
         const bool sameSamples = !entryHasPpq
             && entry.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
             && entry.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample);
