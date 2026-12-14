@@ -84,6 +84,8 @@ void SpiritTuneAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     };
 
     std::int64_t hostStartSample = -1;
+    double hostStartPpq = -1.0;
+    double hostBpm = -1.0;
     if (auto* playHead = getPlayHead())
     {
         const auto position = playHead->getPosition();
@@ -92,6 +94,12 @@ void SpiritTuneAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             const auto hostTime = position->getTimeInSamples();
             if (hostTime.hasValue() && *hostTime >= 0)
                 hostStartSample = *hostTime;
+            const auto ppq = position->getPpqPosition();
+            if (ppq.hasValue() && std::isfinite(*ppq) && *ppq >= 0.0)
+                hostStartPpq = *ppq;
+            const auto bpm = position->getBpm();
+            if (bpm.hasValue() && std::isfinite(*bpm) && *bpm > 0.0)
+                hostBpm = *bpm;
         }
     }
 
@@ -107,7 +115,7 @@ void SpiritTuneAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                   value("formant"),
                   value("hyperpop"),
                   static_cast<int>(value("mode")) == 1,
-                  hostStartSample);
+                  hostStartSample, hostStartPpq, hostBpm);
 
     for (int channel = getTotalNumInputChannels(); channel < getTotalNumOutputChannels(); ++channel)
         buffer.clear(channel, 0, buffer.getNumSamples());
