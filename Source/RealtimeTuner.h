@@ -29,13 +29,15 @@ private:
     static constexpr int analysisInterval = 256;
     static constexpr int maximumChannels = 2;
     static constexpr int processingChunkSize = 256;
+    static constexpr int antiAliasTaps = 63;
 
     double sampleRateHz = 44100.0;
     double analysisRateHz = 44100.0;
     int decimationFactor = 1;
     int decimationCounter = 0;
-    float decimationFilterState = 0.0f;
-    float decimationFilterCoefficient = 1.0f;
+    std::array<float, antiAliasTaps> antiAliasCoefficients {};
+    std::array<float, antiAliasTaps> antiAliasHistory {};
+    int antiAliasWritePosition = 0;
     int channelCount = 2;
     int analysisWritePosition = 0;
     int samplesUntilAnalysis = analysisInterval;
