@@ -42,7 +42,8 @@ void RealtimeTuner::reset() noexcept
     shifter.reset();
 }
 
-void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float tracking) noexcept
+void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float tracking,
+                                       float minimumHz, float maximumHz) noexcept
 {
     // The ring is copied oldest-to-newest into a contiguous analysis frame.
     for (std::size_t i = 0; i < analysisFrame.size(); ++i)
@@ -50,7 +51,7 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
                                          % analysisRing.size()];
 
     latestPitch = detector.analyse(analysisFrame.data(), analysisFrame.size(),
-                                   analysisRateHz, key, scale, flexTune, tracking);
+                                   analysisRateHz, key, scale, flexTune, tracking, minimumHz, maximumHz);
     if (latestPitch.voiced)
     {
         samplesSinceVoice = 0;
@@ -80,7 +81,7 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
 void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                             int key, int scale,
                             float retuneSpeedMs, float humanize, float flexTune,
-                            float vibratoPreserve, float tracking, float formantSemitones,
+                            float vibratoPreserve, float tracking, int inputType, float formantSemitones,
                             bool hardTuneMode) noexcept
 {
     constexpr int processingChunkSize = 256;
@@ -123,7 +124,18 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                 if (samplesUntilAnalysis <= 0)
                 {
                     if (analysisReady)
-                        analyseLatestFrame(key, scale, flexTune, tracking);
+                    {
+                        float minimumHz = 55.0f;
+                        float maximumHz = 1200.0f;
+                        switch (inputType)
+                        {
+                            case 0: minimumHz = 150.0f; maximumHz = 1200.0f; break; // Soprano
+                            case 1: minimumHz = 90.0f;  maximumHz = 800.0f;  break; // Alto/Tenor
+                            case 2: minimumHz = 55.0f;  maximumHz = 450.0f;  break; // Low male
+                            default: break; // Instrument / full range
+                        }
+                        analyseLatestFrame(key, scale, flexTune, tracking, minimumHz, maximumHz);
+                    }
                     samplesUntilAnalysis = analysisInterval;
                 }
             }
