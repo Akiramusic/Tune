@@ -5,10 +5,21 @@
 #include "signalsmith-stretch.h"
 
 #include <array>
+#include <atomic>
+#include <cstdint>
 #include <cstddef>
 
 namespace spirit
 {
+struct PitchFrame
+{
+    std::uint64_t samplePosition = 0;
+    float midiNote = 0.0f;
+    float confidence = 0.0f;
+    int targetMidiNote = -1;
+    bool voiced = false;
+};
+
 class RealtimeTuner final
 {
 public:
@@ -21,6 +32,7 @@ public:
                  bool hardTuneMode) noexcept;
 
     int getLatencySamples() const noexcept;
+    bool tryPopPitchFrame(PitchFrame& frame) noexcept;
 
 private:
     void analyseLatestFrame(int key, int scale, float flexTune, float tracking, float vibratoPreserve,
@@ -30,6 +42,7 @@ private:
     static constexpr int maximumChannels = 2;
     static constexpr int processingChunkSize = 256;
     static constexpr int antiAliasTaps = 63;
+    static constexpr std::size_t pitchQueueSize = 2048;
 
     double sampleRateHz = 44100.0;
     double analysisRateHz = 44100.0;
@@ -53,6 +66,12 @@ private:
 
     PitchEngine detector;
     PitchResult latestPitch;
+    std::array<PitchFrame, pitchQueueSize> pitchQueue {};
+    std::atomic<std::uint32_t> pitchQueueWrite { 0 };
+    std::atomic<std::uint32_t> pitchQueueRead { 0 };
+    std::uint64_t sampleClock = 0;
+
+    void publishPitchFrame() noexcept;
 
     juce::AudioBuffer<float> shifterInput;
     juce::AudioBuffer<float> shifterOutput;
