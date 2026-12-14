@@ -8,7 +8,7 @@ namespace spirit
 void RealtimeTuner::prepare(double sampleRate, int maximumBlockSize, int channels)
 {
     sampleRateHz = std::max(8000.0, sampleRate);
-    decimationFactor = std::max(1, static_cast<int>(std::ceil(sampleRateHz / 48000.0)));
+    decimationFactor = std::max(1, static_cast<int>(std::ceil(sampleRateHz / 24000.0)));
     analysisRateHz = sampleRateHz / static_cast<double>(decimationFactor);
     channelCount = juce::jlimit(1, maximumChannels, channels);
     preparedBlockSize = std::max(8192, maximumBlockSize);
@@ -16,7 +16,7 @@ void RealtimeTuner::prepare(double sampleRate, int maximumBlockSize, int channel
     shifterInput.setSize(channelCount, preparedBlockSize, false, true, true);
     shifterOutput.setSize(channelCount, preparedBlockSize, false, true, true);
 
-    // A compact 2048-sample window and 256-sample hop balance vocal clarity,
+    // A compact 1024-sample analysis window and 256-sample hop balance vocal clarity,
     // transient response, and CPU. Split computation smooths real-time load.
     shifter.configure(channelCount, 2048, 256, true);
     reset();
