@@ -11,7 +11,7 @@ void RealtimeTuner::prepare(double sampleRate, int maximumBlockSize, int channel
     decimationFactor = std::max(1, static_cast<int>(std::ceil(sampleRateHz / 48000.0)));
     analysisRateHz = sampleRateHz / static_cast<double>(decimationFactor);
     channelCount = juce::jlimit(1, maximumChannels, channels);
-    preparedBlockSize = std::max(1, maximumBlockSize);
+    preparedBlockSize = std::max(8192, maximumBlockSize);
 
     shifterInput.setSize(channelCount, preparedBlockSize, false, true, true);
     shifterOutput.setSize(channelCount, preparedBlockSize, false, true, true);
@@ -78,7 +78,7 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                             int key, int scale,
                             float retuneSpeedMs, float humanize, float flexTune,
                             float tracking, float formantSemitones,
-                            bool classicMode) noexcept
+                            bool hardTuneMode) noexcept
 {
     const int samples = audio.getNumSamples();
     const int channels = std::min(channelCount, audio.getNumChannels());
@@ -118,9 +118,9 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         }
     }
 
-    const float humanizeMs = sustainedNoteSamples > static_cast<int>(sampleRateHz * 0.25)
+    const float humanizeMs = sustainedNoteSamples > static_cast<int>(analysisRateHz * 0.25)
         ? std::clamp(humanize, 0.0f, 100.0f) * 0.8f : 0.0f;
-    const float effectiveRetuneMs = classicMode ? 0.0f
+    const float effectiveRetuneMs = hardTuneMode ? 0.0f
         : std::clamp(retuneSpeedMs, 0.0f, 100.0f) + humanizeMs;
 
     if (effectiveRetuneMs <= 0.01f)
