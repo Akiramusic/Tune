@@ -1,36 +1,47 @@
 # SPIRIT TUNE
 
-A native vocal tuning plugin project built with C++ and JUCE.
+A native vocal pitch-correction plugin built with C++17 and JUCE.
 
-## Targets
-- macOS Audio Unit (AU)
-- VST3
-- Ableton Live compatibility
-- Local-first analysis architecture for SPIRIT AI
+## Current implementation
 
-## Planned features
-- Automatic pitch correction: Retune Speed, Humanize, Flex-Tune
-- Key and scale selection
-- Formant and vibrato controls
-- Manual Pitch Editor
-- HYPERPOP macro
-- SPIRIT AI: offline vocal analysis and correction suggestions
+- AU and VST3 plugin targets for macOS.
+- Monophonic vocal pitch detection using a fixed-window YIN detector.
+- Key and scale quantization (major, minor, chromatic).
+- Sample-rate-aware analysis for common 44.1–192 kHz DAW sessions.
+- Real-time pitch shifting using Signalsmith Stretch.
+- Retune Speed, Humanize-on-sustained-notes, Flex-Tune tolerance, Tracking sensitivity, and formant shift controls.
+- Modern response and instant Hard Tune response.
+- Parameter state saved through JUCE AudioProcessorValueTreeState.
+- Pitch detector regression tests (A4 at 44.1 kHz, A3 at 96 kHz, silence rejection, MIDI conversion and scale quantization).
 
-## Architecture principles
-- The audio callback must remain real-time safe.
-- Analysis and AI inference run outside the audio callback.
-- SPIRIT AI is designed to work locally without an internet connection at runtime.
-- Suggestions are reviewable; the user remains in control of applying edits.
+## Important limitations
+
+This is an early functional DSP milestone, not yet a finished commercial-grade Auto-Tune replacement. The current detector is monophonic and intended for a lead vocal or other single-pitch source. Natural-vibrato preservation, a dedicated Classic algorithm, manual Pitch Editor, per-note bypass, scale learning, and SPIRIT AI are not implemented yet. The current formant stage is based on a general-purpose polyphonic pitch/time stretcher and needs listening tests against real vocals.
+
+## Architecture
+
+- The audio callback uses preallocated buffers and fixed-size analysis storage.
+- Pitch detection runs at a fixed cadence and does not allocate memory.
+- Pitch shifting is performed by Signalsmith Stretch.
+- SPIRIT AI is planned as a separate offline/local analysis subsystem; it must not run inside the audio callback or require an internet connection at runtime.
+
+## Dependencies and licensing
+
+- JUCE 8.0.6
+- Signalsmith Stretch (MIT): https://github.com/Signalsmith-Audio/signalsmith-stretch
+- Signalsmith Linear (fetched by Signalsmith Stretch)
+
+The build downloads dependencies during configuration. No network connection is required by the plugin at runtime.
 
 ## Build requirements
+
 - macOS with Xcode Command Line Tools
-- CMake 3.22+
+- CMake 3.24+
 - C++17
-- Internet access for the initial JUCE FetchContent download
+- Internet access for the initial dependency download
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build build --config Release --target SpiritTune_AU SpiritTune_VST3
+ctest --test-dir build -C Release --output-on-failure
 ```
-
-The first milestone is the compilable plugin foundation. The current audio processor is intentionally transparent/pass-through; pitch detection and correction are subsequent milestones and are not yet implemented.
