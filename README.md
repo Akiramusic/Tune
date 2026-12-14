@@ -15,12 +15,13 @@ A native vocal pitch-correction plugin built with C++17 and JUCE.
 - Modern response and instant Hard Tune response.
 - Parameter state saved through JUCE AudioProcessorValueTreeState.
 - Live five-second, sample-clocked pitch-capture lane in the editor, fed by a bounded lock-free single-producer/single-consumer queue; gaps and transport clock resets are handled without blocking the audio thread.
+- Fixed-capacity note segmentation in the editor: adjacent voiced frames are grouped into note blocks by target pitch and continuity, with mean pitch/confidence metadata. Blocks are drawn behind the raw pitch trace using sample-position timing; segmentation runs only on the UI thread.
 - First SPIRIT AI local-diagnostics prototype: deterministic on-device checks for low pitch confidence, possible pitch drift, and wide pitch movement. It runs on the UI timer, not in the audio callback, and makes no network calls.
 - Pitch detector regression tests (A4 at 44.1 kHz, A3 at 96 kHz, silence rejection, MIDI conversion and scale quantization).
 
 ## Important limitations
 
-This is an early functional DSP milestone, not yet a finished commercial-grade Auto-Tune replacement. The current detector is monophonic and intended for a lead vocal or other single-pitch source. The vibrato-preservation stage is an initial periodicity-gated implementation and still needs listening tests across singers and styles. A dedicated Classic algorithm, editable note segments and per-note bypass, scale learning, and SPIRIT AI are not implemented yet. The current Pitch Editor milestone is a live pitch-trace/capture view, not yet a playback-linked note editor. The current formant stage is based on a general-purpose polyphonic pitch/time stretcher and needs listening tests against real vocals.
+This is an early functional DSP milestone, not yet a finished commercial-grade Auto-Tune replacement. The current detector is monophonic and intended for a lead vocal or other single-pitch source. The vibrato-preservation stage is an initial periodicity-gated implementation and still needs listening tests across singers and styles. A dedicated Classic algorithm, editable note segments, playback-linked per-note correction/bypass, scale learning, and trained SPIRIT AI are not implemented yet. The Pitch Editor now displays segmented note blocks and the raw live pitch trace, but note blocks are currently visual/diagnostic only and do not yet alter audio playback. The current formant stage is based on a general-purpose polyphonic pitch/time stretcher and needs listening tests against real vocals.
 
 ## Architecture
 
