@@ -308,7 +308,7 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
     if (hostStartSample >= 0)
     {
         const auto hostSample = static_cast<std::uint64_t>(hostStartSample);
-        if (hasHostClock && hostSample != sampleClock)
+        if (!hasHostClock || hostSample != sampleClock)
             resetPitchTracking();
         sampleClock = hostSample;
         hasHostClock = true;
