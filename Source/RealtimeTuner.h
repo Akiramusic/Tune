@@ -29,7 +29,7 @@ public:
                  int key, int scale,
                  float retuneSpeedMs, float humanize, float flexTune,
                  float vibratoPreserve, float tracking, int inputType, float formantSemitones, float hyperpop,
-                 bool hardTuneMode) noexcept;
+                 bool hardTuneMode, std::int64_t hostStartSample = -1) noexcept;
 
     int getLatencySamples() const noexcept;
     bool tryPopPitchFrame(PitchFrame& frame) noexcept;
