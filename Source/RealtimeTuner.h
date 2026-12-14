@@ -25,7 +25,7 @@ public:
 private:
     void analyseLatestFrame(int key, int scale, float flexTune, float tracking) noexcept;
 
-    static constexpr int analysisInterval = 512;
+    static constexpr int analysisInterval = 256;
     static constexpr int maximumChannels = 2;
 
     double sampleRateHz = 44100.0;
