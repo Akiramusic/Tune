@@ -104,6 +104,10 @@ int main()
                 "PPQ phrase excludes positions beyond its end");
     ok &= check(!spirit::ppqRangeContains(6.0, 8.0, 4.0),
                 "invalid reversed PPQ range is rejected");
+    ok &= check(spirit::ppqPositionsMatch(2.000, 2.018),
+                "PPQ boundaries tolerate analysis-frame jitter");
+    ok &= check(!spirit::ppqPositionsMatch(2.000, 2.030),
+                "PPQ boundary identity rejects unrelated notes");
 
     if (!ok)
         return 1;
