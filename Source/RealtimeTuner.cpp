@@ -60,6 +60,7 @@ void RealtimeTuner::reset() noexcept
     samplesUntilAnalysis = analysisInterval;
     samplesSinceVoice = 0;
     sampleClock = 0;
+    hasHostClock = false;
     decimationCounter = 0;
     antiAliasHistory.fill(0.0f);
     antiAliasWritePosition = 0;
@@ -93,6 +94,8 @@ void RealtimeTuner::resetPitchTracking() noexcept
     decimationCounter = 0;
     antiAliasHistory.fill(0.0f);
     antiAliasWritePosition = 0;
+    channelEnergySmoothed.fill(0.0);
+    analysisChannel = 0;
     analysisReady = false;
     hasTarget = false;
     latestPitch = {};
