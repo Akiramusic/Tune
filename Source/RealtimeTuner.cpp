@@ -228,7 +228,13 @@ void RealtimeTuner::publishPitchFrame() noexcept
     if (next == pitchQueueRead.load(std::memory_order_acquire))
         return; // Never block the audio thread; discard if the UI falls behind.
 
-    pitchQueue[write] = { sampleClock, latestPitch.midiNote, latestPitch.confidence,
+    double ppqPosition = -1.0;
+    if (ppqBlockStart >= 0.0 && ppqTempo > 0.0 && sampleClock >= ppqBlockStartSample)
+    {
+        const double elapsedSamples = static_cast<double>(sampleClock - ppqBlockStartSample);
+        ppqPosition = ppqBlockStart + elapsedSamples * ppqTempo / (60.0 * sampleRateHz);
+    }
+    pitchQueue[write] = { sampleClock, ppqPosition, latestPitch.midiNote, latestPitch.confidence,
                           latestPitch.voiced ? latestPitch.quantizedMidiNote : -1,
                           latestPitch.voiced };
     pitchQueueWrite.store(next, std::memory_order_release);
@@ -318,7 +324,8 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                             int key, int scale,
                             float retuneSpeedMs, float humanize, float flexTune,
                             float vibratoPreserve, float tracking, int inputType, float formantSemitones, float hyperpop,
-                            bool hardTuneMode, std::int64_t hostStartSample) noexcept
+                            bool hardTuneMode, std::int64_t hostStartSample,
+                            double hostStartPpq, double hostBpm) noexcept
 {
     // Prefer the DAW's absolute sample timeline whenever it is available.
     // This keeps phrase edits attached to the arrangement across seeks and loops.
@@ -331,6 +338,11 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         sampleClock = hostSample;
         hasHostClock = true;
     }
+
+    ppqBlockStart = std::isfinite(hostStartPpq) && hostStartPpq >= 0.0
+        && std::isfinite(hostBpm) && hostBpm > 0.0 ? hostStartPpq : -1.0;
+    ppqTempo = ppqBlockStart >= 0.0 ? hostBpm : -1.0;
+    ppqBlockStartSample = sampleClock;
 
     const int samples = audio.getNumSamples();
     const int channels = std::min(channelCount, audio.getNumChannels());
