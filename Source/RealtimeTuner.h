@@ -34,6 +34,10 @@ public:
     int getLatencySamples() const noexcept;
     bool tryPopPitchFrame(PitchFrame& frame) noexcept;
     void setManualNoteOffset(int midiNote, float semitones) noexcept;
+    bool setPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
+                             int midiNote, float semitones) noexcept;
+    float getPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
+                              int midiNote) const noexcept;
 
 private:
     void analyseLatestFrame(int key, int scale, float flexTune, float tracking, float vibratoPreserve,
@@ -72,6 +76,16 @@ private:
     std::atomic<std::uint32_t> pitchQueueRead { 0 };
     std::uint64_t sampleClock = 0;
     std::array<std::atomic<float>, 128> manualNoteOffsets {};
+    struct PhraseEditSlot
+    {
+        std::atomic<std::uint64_t> startSample { 0 };
+        std::atomic<std::uint64_t> endSample { 0 };
+        std::atomic<int> midiNote { -1 };
+        std::atomic<float> semitones { 0.0f };
+        std::atomic<bool> enabled { false };
+    };
+    static constexpr std::size_t phraseEditCapacity = 64;
+    std::array<PhraseEditSlot, phraseEditCapacity> phraseEdits {};
 
     void publishPitchFrame() noexcept;
 
