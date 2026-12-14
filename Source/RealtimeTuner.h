@@ -17,13 +17,14 @@ public:
     void process(juce::AudioBuffer<float>& audio,
                  int key, int scale,
                  float retuneSpeedMs, float humanize, float flexTune,
-                 float vibratoPreserve, float tracking, float formantSemitones,
+                 float vibratoPreserve, float tracking, int inputType, float formantSemitones,
                  bool hardTuneMode) noexcept;
 
     int getLatencySamples() const noexcept;
 
 private:
-    void analyseLatestFrame(int key, int scale, float flexTune, float tracking) noexcept;
+    void analyseLatestFrame(int key, int scale, float flexTune, float tracking,
+                            float minimumHz, float maximumHz) noexcept;
 
     static constexpr int analysisInterval = 256;
     static constexpr int maximumChannels = 2;
