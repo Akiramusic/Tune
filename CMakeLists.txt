@@ -40,6 +40,8 @@ juce_add_plugin(SpiritTune
 
 juce_generate_juce_header(SpiritTune)
 
+target_include_directories(SpiritTune PRIVATE ${signalsmith_stretch_SOURCE_DIR})
+
 target_sources(SpiritTune PRIVATE
     Source/PitchEngine.cpp
     Source/RealtimeTuner.cpp
