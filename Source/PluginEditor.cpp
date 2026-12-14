@@ -245,7 +245,7 @@ void SpiritTuneAudioProcessorEditor::toggleSelectedBypass()
     const bool before = audioProcessor.isPhraseNoteBypassed(
         selectedStartSample, selectedEndSample, selectedTargetMidiNote, selectedStartPpq, selectedEndPpq);
     const float offset = audioProcessor.getPhraseNoteOffset(
-        selectedStartSample, selectedEndSample, selectedTargetMidiNote);
+        selectedStartSample, selectedEndSample, selectedTargetMidiNote, selectedStartPpq, selectedEndPpq);
     const bool after = !before;
     if (!audioProcessor.setPhraseNoteBypassed(selectedStartSample, selectedEndSample,
                                                selectedTargetMidiNote, after, selectedStartPpq, selectedEndPpq))
@@ -520,7 +520,8 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
             const float left = plot.getRight() - leftAge * plot.getWidth();
             const float right = plot.getRight() - rightAge * plot.getWidth();
             const bool bypassed = audioProcessor.isPhraseNoteBypassed(
-                segment.startSample, segment.endSample, segment.targetMidiNote);
+                segment.startSample, segment.endSample, segment.targetMidiNote,
+                    segment.startPpq, segment.endPpq);
             const float noteOffset = bypassed ? 0.0f
                 : audioProcessor.getPhraseNoteOffset(
                     segment.startSample, segment.endSample, segment.targetMidiNote);
