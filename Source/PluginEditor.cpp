@@ -3,16 +3,17 @@
 SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioProcessor& p)
     : AudioProcessorEditor(&p), audioProcessor(p)
 {
-    setSize(640, 440);
+    setSize(700, 440);
 
     styleSlider(retuneSpeed, "RETUNE");
     styleSlider(humanize, "HUMANIZE");
     styleSlider(flexTune, "FLEX-TUNE");
+    styleSlider(tracking, "TRACKING");
     styleSlider(formant, "FORMANT");
     styleSlider(vibrato, "VIBRATO");
     styleSlider(hyperpop, "HYPERPOP");
 
-    for (auto* combo : { &keySelector, &scaleSelector })
+    for (auto* combo : { &keySelector, &scaleSelector, &modeSelector })
     {
         combo->setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xff202027));
         combo->setColour(juce::ComboBox::textColourId, juce::Colours::white);
@@ -21,16 +22,19 @@ SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioPr
     }
     keySelector.addItemList(juce::StringArray{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}, 1);
     scaleSelector.addItemList(juce::StringArray{"Major", "Minor", "Chromatic"}, 1);
+    modeSelector.addItemList(juce::StringArray{"Modern", "Classic"}, 1);
 
     auto& state = audioProcessor.parameters;
     retuneAttachment = std::make_unique<SliderAttachment>(state, "retuneSpeed", retuneSpeed);
     humanizeAttachment = std::make_unique<SliderAttachment>(state, "humanize", humanize);
     flexAttachment = std::make_unique<SliderAttachment>(state, "flexTune", flexTune);
+    trackingAttachment = std::make_unique<SliderAttachment>(state, "tracking", tracking);
     formantAttachment = std::make_unique<SliderAttachment>(state, "formant", formant);
     vibratoAttachment = std::make_unique<SliderAttachment>(state, "vibrato", vibrato);
     hyperpopAttachment = std::make_unique<SliderAttachment>(state, "hyperpop", hyperpop);
     keyAttachment = std::make_unique<ComboAttachment>(state, "key", keySelector);
     scaleAttachment = std::make_unique<ComboAttachment>(state, "scale", scaleSelector);
+    modeAttachment = std::make_unique<ComboAttachment>(state, "mode", modeSelector);
 }
 
 void SpiritTuneAudioProcessorEditor::styleSlider(juce::Slider& slider, const juce::String& name)
@@ -55,7 +59,7 @@ void SpiritTuneAudioProcessorEditor::paint(juce::Graphics& g)
     g.setFont(juce::Font(11.0f));
     g.drawText("VOCAL ENGINE  /  LOCAL-FIRST", 30, 55, 300, 18, juce::Justification::left);
     g.setColour(juce::Colour(0xff34343d));
-    g.drawLine(28.0f, 84.0f, 612.0f, 84.0f, 1.0f);
+    g.drawLine(28.0f, 84.0f, 672.0f, 84.0f, 1.0f);
     g.setColour(juce::Colour(0xff777783));
     g.drawText("PITCH CONTROL", 30, 96, 180, 18, juce::Justification::left);
     g.drawText("VOICE DESIGN", 30, 258, 180, 18, juce::Justification::left);
@@ -67,16 +71,20 @@ void SpiritTuneAudioProcessorEditor::resized()
     const int knobH = 132;
     const int startX = 28;
     const int gap = 14;
-    const int y1 = 116;
 
-    juce::Slider* firstRow[] = { &retuneSpeed, &humanize, &flexTune };
-    for (int i = 0; i < 3; ++i)
-        firstRow[i]->setBounds(startX + i * (knobW + gap), y1, knobW, knobH);
+    juce::Slider* firstRow[] = { &retuneSpeed, &humanize, &flexTune, &tracking };
+    for (int i = 0; i < 4; ++i)
+        firstRow[i]->setBounds(startX + i * (knobW + gap), 116, knobW, knobH);
 
     juce::Slider* secondRow[] = { &formant, &vibrato, &hyperpop };
+    const int secondStart = 88;
+    const int secondGap = 34;
+    const int secondWidth = 150;
     for (int i = 0; i < 3; ++i)
-        secondRow[i]->setBounds(startX + i * (knobW + gap), 278, knobW, knobH);
+        secondRow[i]->setBounds(secondStart + i * (secondWidth + secondGap), 278,
+                                secondWidth, knobH);
 
-    keySelector.setBounds(440, 112, 78, 30);
-    scaleSelector.setBounds(526, 112, 86, 30);
+    modeSelector.setBounds(450, 90, 72, 30);
+    keySelector.setBounds(530, 90, 64, 30);
+    scaleSelector.setBounds(602, 90, 90, 30);
 }
