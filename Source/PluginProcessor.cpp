@@ -39,6 +39,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpiritTuneAudioProcessor::cr
     params.push_back(std::make_unique<AudioParameterChoice>(
         ParameterID{"mode", 1}, "Algorithm",
         StringArray{"Modern", "Hard Tune"}, 0));
+    params.push_back(std::make_unique<AudioParameterChoice>(
+        ParameterID{"inputType", 1}, "Input Type",
+        StringArray{"Soprano", "Alto/Tenor", "Low Male", "Instrument"}, 3));
 
     params.push_back(std::make_unique<AudioParameterChoice>(
         ParameterID{"key", 1}, "Key",
@@ -86,6 +89,7 @@ void SpiritTuneAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                   value("flexTune"),
                   value("vibrato"),
                   value("tracking"),
+                  static_cast<int>(value("inputType")),
                   value("formant"),
                   static_cast<int>(value("mode")) == 1);
 
