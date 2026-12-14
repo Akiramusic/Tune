@@ -210,6 +210,7 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         // Analyse one channel to avoid phase cancellation. Smooth channel energy
         // and require a clear 1.5x advantage before switching, preventing the
         // pitch detector from hopping between stereo sides on every chunk.
+        analysisChannel = juce::jlimit(0, channels - 1, analysisChannel);
         const float* analysisSource = audio.getReadPointer(analysisChannel, offset);
         if (channels > 1)
         {
