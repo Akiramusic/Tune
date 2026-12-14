@@ -62,6 +62,8 @@ void RealtimeTuner::reset() noexcept
     decimationCounter = 0;
     antiAliasHistory.fill(0.0f);
     antiAliasWritePosition = 0;
+    channelEnergySmoothed.fill(0.0);
+    analysisChannel = 0;
     sustainedNoteSamples = 0;
     analysisReady = false;
     hasTarget = false;
@@ -205,21 +207,30 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
     {
         const int chunkSamples = std::min(processingChunkSize, samples - offset);
 
-        // Select the stronger channel for monophonic pitch analysis. Averaging
-        // phase-opposed stereo channels can cancel the lead vocal completely.
-        const float* analysisSource = audio.getReadPointer(0, offset);
+        // Analyse one channel to avoid phase cancellation. Smooth channel energy
+        // and require a clear 1.5x advantage before switching, preventing the
+        // pitch detector from hopping between stereo sides on every chunk.
+        const float* analysisSource = audio.getReadPointer(analysisChannel, offset);
         if (channels > 1)
         {
-            const float* right = audio.getReadPointer(1, offset);
-            double leftEnergy = 0.0;
-            double rightEnergy = 0.0;
-            for (int i = 0; i < chunkSamples; ++i)
+            double chunkEnergy[maximumChannels] { 0.0, 0.0 };
+            for (int channel = 0; channel < channels; ++channel)
             {
-                leftEnergy += static_cast<double>(analysisSource[i]) * analysisSource[i];
-                rightEnergy += static_cast<double>(right[i]) * right[i];
+                const float* data = audio.getReadPointer(channel, offset);
+                for (int i = 0; i < chunkSamples; ++i)
+                    chunkEnergy[channel] += static_cast<double>(data[i]) * data[i];
+                chunkEnergy[channel] /= static_cast<double>(chunkSamples);
+                channelEnergySmoothed[static_cast<std::size_t>(channel)] =
+                    0.75 * channelEnergySmoothed[static_cast<std::size_t>(channel)]
+                    + 0.25 * chunkEnergy[channel];
             }
-            if (rightEnergy > leftEnergy)
-                analysisSource = right;
+
+            const int otherChannel = 1 - analysisChannel;
+            const double selectedEnergy = channelEnergySmoothed[static_cast<std::size_t>(analysisChannel)];
+            const double otherEnergy = channelEnergySmoothed[static_cast<std::size_t>(otherChannel)];
+            if (otherEnergy > std::max(1.0e-12, selectedEnergy * 1.5))
+                analysisChannel = otherChannel;
+            analysisSource = audio.getReadPointer(analysisChannel, offset);
         }
 
         for (int i = 0; i < chunkSamples; ++i)
