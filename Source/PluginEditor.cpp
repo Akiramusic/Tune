@@ -96,6 +96,8 @@ void SpiritTuneAudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
     int bestNote = -1;
     std::uint64_t bestStartSample = 0;
     std::uint64_t bestEndSample = 0;
+    double bestStartPpq = std::numeric_limits<double>::quiet_NaN();
+    double bestEndPpq = std::numeric_limits<double>::quiet_NaN();
 
     for (std::size_t i = 0; i < noteSegmentCount; ++i)
     {
@@ -115,7 +117,8 @@ void SpiritTuneAudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
         const float xDistance = point.x < left ? left - point.x
                              : (point.x > right ? point.x - right : 0.0f);
         const bool segmentBypassed = audioProcessor.isPhraseNoteBypassed(
-            segment.startSample, segment.endSample, segment.targetMidiNote);
+            segment.startSample, segment.endSample, segment.targetMidiNote,
+            segment.startPpq, segment.endPpq);
         const float displayedOffset = segmentBypassed ? 0.0f
             : audioProcessor.getPhraseNoteOffset(segment.startSample, segment.endSample,
                                                  segment.targetMidiNote);
@@ -128,6 +131,8 @@ void SpiritTuneAudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
             bestNote = segment.targetMidiNote;
             bestStartSample = segment.startSample;
             bestEndSample = segment.endSample;
+            bestStartPpq = segment.startPpq;
+            bestEndPpq = segment.endPpq;
         }
     }
 
@@ -136,9 +141,11 @@ void SpiritTuneAudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
         selectedTargetMidiNote = bestNote;
         selectedStartSample = bestStartSample;
         selectedEndSample = bestEndSample;
+        selectedStartPpq = bestStartPpq;
+        selectedEndPpq = bestEndPpq;
         dragStartY = point.y;
         dragStartOffset = audioProcessor.getPhraseNoteOffset(
-            selectedStartSample, selectedEndSample, bestNote);
+            selectedStartSample, selectedEndSample, bestNote, selectedStartPpq, selectedEndPpq);
         dragStartBypassed = audioProcessor.isPhraseNoteBypassed(
             selectedStartSample, selectedEndSample, bestNote);
         dragChanged = false;
@@ -159,10 +166,10 @@ void SpiritTuneAudioProcessorEditor::mouseDrag(const juce::MouseEvent& event)
     const float offset = juce::jlimit(-12.0f, 12.0f,
         std::round(dragStartOffset + semitoneDelta));
     if (std::abs(offset - audioProcessor.getPhraseNoteOffset(
-            selectedStartSample, selectedEndSample, selectedTargetMidiNote)) > 0.001f)
+            selectedStartSample, selectedEndSample, selectedTargetMidiNote, selectedStartPpq, selectedEndPpq)) > 0.001f)
         dragChanged = true;
     audioProcessor.setPhraseNoteOffset(selectedStartSample, selectedEndSample,
-                                        selectedTargetMidiNote, offset);
+                                        selectedTargetMidiNote, offset, selectedStartPpq, selectedEndPpq);
     repaint(24, 420, 752, 140);
 }
 
@@ -175,7 +182,7 @@ void SpiritTuneAudioProcessorEditor::mouseUp(const juce::MouseEvent&)
         selectedStartSample, selectedEndSample, selectedTargetMidiNote);
     if (std::abs(afterOffset - dragStartOffset) > 0.001f)
         recordEdit({ selectedStartSample, selectedEndSample, selectedTargetMidiNote,
-                     dragStartOffset, afterOffset, dragStartBypassed, dragStartBypassed });
+                     dragStartOffset, afterOffset, dragStartBypassed, dragStartBypassed, selectedStartPpq, selectedEndPpq });
     dragChanged = false;
     repaint(24, 420, 752, 140);
 }
@@ -425,6 +432,9 @@ void SpiritTuneAudioProcessorEditor::rebuildNoteSegments()
         {
             current.startSample = frame.samplePosition;
             current.endSample = frame.samplePosition;
+        if (std::isfinite(frame.ppqPosition)) current.endPpq = frame.ppqPosition;
+            current.startPpq = frame.ppqPosition;
+            current.endPpq = frame.ppqPosition;
             current.targetMidiNote = frame.targetMidiNote;
             active = true;
         }
@@ -456,7 +466,8 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
     const juce::String editStatus = selectedTargetMidiNote >= 0
         ? "EDIT MIDI " + juce::String(selectedTargetMidiNote) + "  "
           + juce::String(audioProcessor.getPhraseNoteOffset(
-                selectedStartSample, selectedEndSample, selectedTargetMidiNote), 0) + " st"
+                selectedStartSample, selectedEndSample, selectedTargetMidiNote,
+                 selectedStartPpq, selectedEndPpq), 0) + " st"
         : "CLICK + DRAG NOTE TO EDIT";
     g.drawText(editStatus, 350, 426, 150, 16, juce::Justification::right, true);
 
