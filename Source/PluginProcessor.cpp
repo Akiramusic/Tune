@@ -299,9 +299,9 @@ float SpiritTuneAudioProcessor::getPhraseNoteOffset(std::uint64_t startSample,
         const bool ppqValid = std::isfinite(startPpq) && std::isfinite(endPpq) && endPpq >= startPpq;
         const bool entryHasPpq = entry.hasProperty("startPpq") && entry.hasProperty("endPpq");
         const bool samePpq = ppqValid && entryHasPpq
-            && std::abs(static_cast<double>(entry.getProperty("startPpq")) - startPpq) < 1.0e-5
-            && std::abs(static_cast<double>(entry.getProperty("endPpq")) - endPpq) < 1.0e-5;
-        const bool sameSamples = !ppqValid && !entryHasPpq
+            && spirit::ppqPositionsMatch(static_cast<double>(entry.getProperty("startPpq")), startPpq)
+            && spirit::ppqPositionsMatch(static_cast<double>(entry.getProperty("endPpq")), endPpq);
+        const bool sameSamples = (!ppqValid || !entryHasPpq)
             && entry.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
             && entry.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample);
         if ((samePpq || sameSamples) && static_cast<int>(entry.getProperty("note")) == midiNote)
