@@ -5,7 +5,7 @@
 
 namespace spirit
 {
-void RealtimeTuner::prepare(double sampleRate, int maximumBlockSize, int channels)
+void RealtimeTuner::prepare(double sampleRate, int /*maximumBlockSize*/, int channels)
 {
     sampleRateHz = std::max(8000.0, sampleRate);
     decimationFactor = std::max(1, static_cast<int>(std::ceil(sampleRateHz / 24000.0)));
@@ -82,13 +82,16 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
 void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                             int key, int scale,
                             float retuneSpeedMs, float humanize, float flexTune,
-                            float vibratoPreserve, float tracking, int inputType, float formantSemitones,
+                            float vibratoPreserve, float tracking, int inputType, float formantSemitones, float hyperpop,
                             bool hardTuneMode) noexcept
 {
     const int samples = audio.getNumSamples();
     const int channels = std::min(channelCount, audio.getNumChannels());
     if (samples <= 0 || channels <= 0)
         return;
+
+    const float hyperpopAmount = std::clamp(hyperpop, 0.0f, 100.0f) / 100.0f;
+    const float hyperpopTightening = 1.0f - 0.85f * hyperpopAmount;
 
     for (int offset = 0; offset < samples; offset += processingChunkSize)
     {
@@ -142,7 +145,7 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                             case 2: minimumHz = 55.0f;  maximumHz = 450.0f;  break;
                             default: break;
                         }
-                        analyseLatestFrame(key, scale, flexTune, tracking, minimumHz, maximumHz);
+                        analyseLatestFrame(key, scale, flexTune * hyperpopTightening, tracking, minimumHz, maximumHz);
                     }
                     samplesUntilAnalysis = analysisInterval;
                 }
@@ -153,7 +156,7 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
             ? std::clamp(humanize, 0.0f, 100.0f) * 0.8f : 0.0f;
         const float vibratoSmoothingMs = std::clamp(vibratoPreserve, 0.0f, 100.0f) * 0.35f;
         const float effectiveRetuneMs = hardTuneMode ? 0.0f
-            : std::clamp(retuneSpeedMs, 0.0f, 100.0f) + humanizeMs + vibratoSmoothingMs;
+            : std::clamp(retuneSpeedMs, 0.0f, 100.0f) * hyperpopTightening + humanizeMs + vibratoSmoothingMs;
 
         if (effectiveRetuneMs <= 0.01f)
         {
@@ -172,7 +175,7 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
 
         const float formantCoefficient = std::exp(-static_cast<float>(chunkSamples)
                                                    / (static_cast<float>(sampleRateHz) * 0.02f));
-        const float clampedFormant = std::clamp(formantSemitones, -12.0f, 12.0f);
+        const float clampedFormant = std::clamp(formantSemitones + 2.0f * hyperpopAmount, -12.0f, 12.0f);
         smoothedFormantSemitones = clampedFormant
                                  + formantCoefficient * (smoothedFormantSemitones - clampedFormant);
         if (latestPitch.voiced && latestPitch.frequencyHz > 0.0f)
