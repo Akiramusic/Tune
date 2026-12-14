@@ -75,6 +75,7 @@ private:
     std::atomic<std::uint32_t> pitchQueueWrite { 0 };
     std::atomic<std::uint32_t> pitchQueueRead { 0 };
     std::uint64_t sampleClock = 0;
+    bool hasHostClock = false;
     std::array<std::atomic<float>, 128> manualNoteOffsets {};
     struct PhraseEditSlot
     {
