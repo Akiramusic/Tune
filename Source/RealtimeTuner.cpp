@@ -16,7 +16,9 @@ void RealtimeTuner::prepare(double sampleRate, int maximumBlockSize, int channel
     shifterInput.setSize(channelCount, preparedBlockSize, false, true, true);
     shifterOutput.setSize(channelCount, preparedBlockSize, false, true, true);
 
-    shifter.presetDefault(channelCount, static_cast<float>(sampleRateHz));
+    // A compact 2048-sample window and 256-sample hop balance vocal clarity,
+    // transient response, and CPU. Split computation smooths real-time load.
+    shifter.configure(channelCount, 2048, 256, true);
     reset();
 }
 
