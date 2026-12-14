@@ -10,6 +10,10 @@ SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioPr
     setSize(800, 570);
     startTimerHz(30);
 
+    // Restore manual pitch edits from the processor's session state.
+    for (int note = 0; note < 128; ++note)
+        manualNoteOffsets[static_cast<std::size_t>(note)] = audioProcessor.getManualNoteOffset(note);
+
     styleSlider(retuneSpeed, "RETUNE");
     styleSlider(humanize, "HUMANIZE");
     styleSlider(flexTune, "FLEX-TUNE");
