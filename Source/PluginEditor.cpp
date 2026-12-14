@@ -114,10 +114,13 @@ void SpiritTuneAudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
         const float right = plot.getRight() - rightAge * plot.getWidth();
         const float xDistance = point.x < left ? left - point.x
                              : (point.x > right ? point.x - right : 0.0f);
+        const bool segmentBypassed = audioProcessor.isPhraseNoteBypassed(
+            segment.startSample, segment.endSample, segment.targetMidiNote);
+        const float displayedOffset = segmentBypassed ? 0.0f
+            : audioProcessor.getPhraseNoteOffset(segment.startSample, segment.endSample,
+                                                 segment.targetMidiNote);
         const float yDistance = std::abs(point.y - pitchPlotYForMidi(
-            static_cast<float>(segment.targetMidiNote)
-            + audioProcessor.getPhraseNoteOffset(segment.startSample, segment.endSample,
-                                                 segment.targetMidiNote)));
+            static_cast<float>(segment.targetMidiNote) + displayedOffset));
         const float distance = std::sqrt(xDistance * xDistance + yDistance * yDistance);
         if (distance < bestDistance)
         {
@@ -505,13 +508,14 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
                 static_cast<double>(newestSample - segment.endSample) / visibleSamples);
             const float left = plot.getRight() - leftAge * plot.getWidth();
             const float right = plot.getRight() - rightAge * plot.getWidth();
-            const float noteOffset = audioProcessor.getPhraseNoteOffset(
+            const bool bypassed = audioProcessor.isPhraseNoteBypassed(
                 segment.startSample, segment.endSample, segment.targetMidiNote);
+            const float noteOffset = bypassed ? 0.0f
+                : audioProcessor.getPhraseNoteOffset(
+                    segment.startSample, segment.endSample, segment.targetMidiNote);
             const float y = yForMidi(static_cast<float>(segment.targetMidiNote) + noteOffset);
             const bool selected = selectedTargetMidiNote == segment.targetMidiNote
                                && selectedStartSample == segment.startSample;
-            const bool bypassed = audioProcessor.isPhraseNoteBypassed(
-                segment.startSample, segment.endSample, segment.targetMidiNote);
             const float blockWidth = std::max(2.0f, right - left);
             const float alpha = juce::jlimit(0.18f, 0.58f, 0.18f + segment.meanConfidence * 0.4f);
             const auto noteColour = bypassed ? juce::Colour(0xff777783)
