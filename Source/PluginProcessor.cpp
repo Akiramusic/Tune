@@ -183,7 +183,7 @@ bool SpiritTuneAudioProcessor::setPhraseNoteOffset(std::uint64_t startSample,
         const bool samePpq = incomingPpq && oldHasPpq
             && std::abs(static_cast<double>(old.getProperty("startPpq")) - startPpq) < 1.0e-5
             && std::abs(static_cast<double>(old.getProperty("endPpq")) - endPpq) < 1.0e-5;
-        const bool sameSamples = !incomingPpq && !oldHasPpq
+        const bool sameSamples = !oldHasPpq
             && old.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
             && old.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample);
         if ((samePpq || sameSamples) && static_cast<int>(old.getProperty("note")) == midiNote)
@@ -227,7 +227,7 @@ bool SpiritTuneAudioProcessor::setPhraseNoteBypassed(std::uint64_t startSample,
         const bool samePpq = ppqValid && candidateHasPpq
             && std::abs(static_cast<double>(candidate.getProperty("startPpq")) - startPpq) < 1.0e-5
             && std::abs(static_cast<double>(candidate.getProperty("endPpq")) - endPpq) < 1.0e-5;
-        const bool sameSamples = !ppqValid && !candidateHasPpq
+        const bool sameSamples = !candidateHasPpq
             && candidate.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
             && candidate.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample);
         if ((samePpq || sameSamples) && static_cast<int>(candidate.getProperty("note")) == midiNote)
@@ -268,7 +268,7 @@ bool SpiritTuneAudioProcessor::isPhraseNoteBypassed(std::uint64_t startSample,
         const bool samePpq = ppqValid && entryHasPpq
             && std::abs(static_cast<double>(entry.getProperty("startPpq")) - startPpq) < 1.0e-5
             && std::abs(static_cast<double>(entry.getProperty("endPpq")) - endPpq) < 1.0e-5;
-        const bool sameSamples = !ppqValid && !entryHasPpq
+        const bool sameSamples = !entryHasPpq
             && entry.getProperty("start").toString().getLargeIntValue() == static_cast<juce::int64>(startSample)
             && entry.getProperty("end").toString().getLargeIntValue() == static_cast<juce::int64>(endSample);
         if ((samePpq || sameSamples) && static_cast<int>(entry.getProperty("note")) == midiNote)
