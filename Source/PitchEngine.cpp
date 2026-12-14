@@ -5,7 +5,8 @@
 namespace spirit
 {
 PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double sampleRate,
-                                 int key, int scale, float flexTune, float tracking) noexcept
+                                 int key, int scale, float flexTune, float tracking,
+                                 float minimumHz, float maximumHz) noexcept
 {
     PitchResult result;
     if (samples == nullptr || sampleRate < 8000.0 || !std::isfinite(sampleRate))
@@ -33,8 +34,10 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
     if (energy / static_cast<double>(windowSize) < 1.0e-7)
         return result;
 
-    const int lowerLag = std::max(2, static_cast<int>(analysisRate / 1200.0));
-    const int upperLag = std::min(maxLag, static_cast<int>(analysisRate / 55.0));
+    minimumHz = std::clamp(minimumHz, 40.0f, 1000.0f);
+    maximumHz = std::clamp(maximumHz, minimumHz + 1.0f, 2000.0f);
+    const int lowerLag = std::max(2, static_cast<int>(analysisRate / maximumHz));
+    const int upperLag = std::min(maxLag, static_cast<int>(analysisRate / minimumHz));
     if (upperLag <= lowerLag || upperLag >= static_cast<int>(windowSize / 2))
         return result;
 
