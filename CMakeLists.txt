@@ -33,6 +33,7 @@ juce_add_plugin(SpiritTune
 juce_generate_juce_header(SpiritTune)
 
 target_sources(SpiritTune PRIVATE
+    Source/PitchEngine.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
 )
