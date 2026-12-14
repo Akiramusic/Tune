@@ -19,7 +19,7 @@ struct PitchResult
 class PitchEngine final
 {
 public:
-    static constexpr std::size_t windowSize = 2048;
+    static constexpr std::size_t windowSize = 1024;
 
     PitchResult analyse(const float* samples, std::size_t count, double sampleRate,
                         int key, int scale, float flexTune = 0.0f, float tracking = 50.0f) noexcept;
@@ -29,7 +29,7 @@ public:
     static int quantizeMidi(int midiNote, int key, int scale) noexcept;
 
 private:
-    static constexpr int maxLag = 900;
+    static constexpr int maxLag = 500;
     std::array<float, maxLag + 1> difference {};
     std::array<float, maxLag + 1> normalizedDifference {};
 };
