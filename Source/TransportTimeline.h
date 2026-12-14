@@ -9,7 +9,7 @@ namespace spirit
 // quarter-note position. Host PPQ is allowed to be negative during pre-roll.
 // Invalid host tempo/position data is represented by NaN, never a fabricated
 // fallback tempo.
-inline constexpr double ppqBoundaryTolerance = 0.05;
+inline constexpr double ppqBoundaryTolerance = 0.055;
 
 inline bool ppqPositionsMatch(double a, double b) noexcept
 {
