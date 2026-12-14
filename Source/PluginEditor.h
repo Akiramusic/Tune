@@ -1,6 +1,8 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <array>
+#include <cstddef>
 #include "PluginProcessor.h"
 
 class SpiritTuneAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
