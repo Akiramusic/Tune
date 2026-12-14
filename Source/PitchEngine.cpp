@@ -11,9 +11,9 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
     if (samples == nullptr || sampleRate < 8000.0 || !std::isfinite(sampleRate))
         return result;
 
-    // Analyse at <=48 kHz so the same fixed window covers bass vocals at common
+    // Analyse at <=24 kHz so the same fixed window covers bass vocals at common
     // host rates (44.1–192 kHz) without growing buffers or allocating in RT.
-    const int decimation = std::max(1, static_cast<int>(std::ceil(sampleRate / 48000.0)));
+    const int decimation = std::max(1, static_cast<int>(std::ceil(sampleRate / 24000.0)));
     const std::size_t required = (windowSize - 1) * static_cast<std::size_t>(decimation) + 1;
     if (count < required)
         return result;
