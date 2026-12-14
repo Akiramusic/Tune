@@ -40,6 +40,10 @@ public:
                              int midiNote, float semitones) noexcept;
     float getPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
                               int midiNote) const noexcept;
+    bool setPhraseNoteBypassed(std::uint64_t startSample, std::uint64_t endSample,
+                               int midiNote, bool bypassed) noexcept;
+    bool isPhraseNoteBypassed(std::uint64_t startSample, std::uint64_t endSample,
+                              int midiNote) const noexcept;
 
 private:
     spirit::RealtimeTuner tuner;
