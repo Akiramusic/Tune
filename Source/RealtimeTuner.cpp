@@ -271,8 +271,14 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                             int key, int scale,
                             float retuneSpeedMs, float humanize, float flexTune,
                             float vibratoPreserve, float tracking, int inputType, float formantSemitones, float hyperpop,
-                            bool hardTuneMode) noexcept
+                            bool hardTuneMode, std::int64_t hostStartSample) noexcept
 {
+    // Prefer the DAW's absolute sample timeline whenever it is available.
+    // This keeps phrase edits attached to the arrangement across seeks and loops.
+    // If the host cannot provide a position, retain the monotonic local clock.
+    if (hostStartSample >= 0)
+        sampleClock = static_cast<std::uint64_t>(hostStartSample);
+
     const int samples = audio.getNumSamples();
     const int channels = std::min(channelCount, audio.getNumChannels());
     if (samples <= 0 || channels <= 0)
