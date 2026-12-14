@@ -22,7 +22,12 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
 
     double mean = 0.0;
     for (std::size_t i = 0; i < windowSize; ++i)
-        mean += samples[i * static_cast<std::size_t>(decimation)];
+    {
+        const float sample = samples[i * static_cast<std::size_t>(decimation)];
+        if (!std::isfinite(sample))
+            return result;
+        mean += sample;
+    }
     mean /= static_cast<double>(windowSize);
 
     double energy = 0.0;
@@ -111,7 +116,7 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
         const float right = normalizedDifference[static_cast<std::size_t>(bestLag + 1)];
         const float denominator = left - 2.0f * centre + right;
         if (std::abs(denominator) > 1.0e-9f)
-            refinedLag += 0.5f * (left - right) / denominator;
+            refinedLag += std::clamp(0.5f * (left - right) / denominator, -0.5f, 0.5f);
     }
 
     const float periodicity = normalizedDifference[static_cast<std::size_t>(bestLag)];
@@ -121,6 +126,10 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
         return result;
 
     result.frequencyHz = static_cast<float>(analysisRate) / refinedLag;
+    if (!std::isfinite(result.frequencyHz)
+        || result.frequencyHz < minimumHz * 0.98f
+        || result.frequencyHz > maximumHz * 1.02f)
+        return PitchResult {};
     result.midiNote = 69.0f + 12.0f * std::log2(result.frequencyHz / 440.0f);
     const int nearestMidi = static_cast<int>(std::lround(result.midiNote));
     const int target = quantizeMidi(nearestMidi, key, scale);
