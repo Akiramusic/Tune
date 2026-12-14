@@ -9,7 +9,7 @@ A native vocal pitch-correction plugin built with C++17 and JUCE.
 - Key and scale quantization (major, minor, chromatic), plus vocal input ranges (Soprano, Alto/Tenor, Low Male, Instrument).
 - Sample-rate-aware analysis for common 44.1–192 kHz DAW sessions.
 - Real-time pitch shifting using Signalsmith Stretch.
-- Retune Speed, Humanize-on-sustained-notes, Flex-Tune tolerance, Tracking sensitivity, vibrato-preserving correction smoothing, and smoothed formant shift controls.
+- Retune Speed, Humanize-on-sustained-notes, Flex-Tune tolerance, Tracking sensitivity, periodicity-gated natural-vibrato preservation and scale-boundary note hysteresis, and smoothed formant shift controls.
 - HYPERPOP macro tightens the tuning window, accelerates retuning, and adds a restrained formant lift for a more synthetic vocal character.
 - Modern response and instant Hard Tune response.
 - Parameter state saved through JUCE AudioProcessorValueTreeState.
@@ -17,7 +17,7 @@ A native vocal pitch-correction plugin built with C++17 and JUCE.
 
 ## Important limitations
 
-This is an early functional DSP milestone, not yet a finished commercial-grade Auto-Tune replacement. The current detector is monophonic and intended for a lead vocal or other single-pitch source. Natural-vibrato preservation, a dedicated Classic algorithm, manual Pitch Editor, per-note bypass, scale learning, and SPIRIT AI are not implemented yet. The current formant stage is based on a general-purpose polyphonic pitch/time stretcher and needs listening tests against real vocals.
+This is an early functional DSP milestone, not yet a finished commercial-grade Auto-Tune replacement. The current detector is monophonic and intended for a lead vocal or other single-pitch source. The vibrato-preservation stage is an initial periodicity-gated implementation and still needs listening tests across singers and styles. A dedicated Classic algorithm, manual Pitch Editor, per-note bypass, scale learning, and SPIRIT AI are not implemented yet. The current formant stage is based on a general-purpose polyphonic pitch/time stretcher and needs listening tests against real vocals.
 
 ## Architecture
 
