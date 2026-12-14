@@ -22,7 +22,7 @@ public:
     static constexpr std::size_t windowSize = 2048;
 
     PitchResult analyse(const float* samples, std::size_t count, double sampleRate,
-                        int key, int scale, float flexTune = 0.0f) noexcept;
+                        int key, int scale, float flexTune = 0.0f, float tracking = 50.0f) noexcept;
 
     static int frequencyToMidi(float frequencyHz) noexcept;
     static float midiToFrequency(float midiNote) noexcept;
