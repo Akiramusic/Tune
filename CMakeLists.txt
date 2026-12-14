@@ -69,6 +69,7 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(SpiritTune_PitchTests
         Tests/PitchEngineTests.cpp
+        Source/TransportTimeline.h
         Source/PitchEngine.cpp
     )
     target_compile_features(SpiritTune_PitchTests PRIVATE cxx_std_17)
