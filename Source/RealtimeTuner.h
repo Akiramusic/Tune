@@ -18,7 +18,7 @@ public:
                  int key, int scale,
                  float retuneSpeedMs, float humanize, float flexTune,
                  float tracking, float formantSemitones,
-                 bool classicMode) noexcept;
+                 bool hardTuneMode) noexcept;
 
     int getLatencySamples() const noexcept;
 
