@@ -5,29 +5,36 @@
 namespace spirit
 {
 PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double sampleRate,
-                                 int key, int scale, float flexTune) noexcept
+                                 int key, int scale, float flexTune, float tracking) noexcept
 {
     PitchResult result;
-    if (samples == nullptr || count < windowSize || sampleRate < 8000.0)
+    if (samples == nullptr || sampleRate < 8000.0 || !std::isfinite(sampleRate))
         return result;
 
-    // Remove DC and reject near-silence before running the YIN difference function.
+    // Analyse at <=48 kHz so the same fixed window covers bass vocals at common
+    // host rates (44.1–192 kHz) without growing buffers or allocating in RT.
+    const int decimation = std::max(1, static_cast<int>(std::ceil(sampleRate / 48000.0)));
+    const std::size_t required = (windowSize - 1) * static_cast<std::size_t>(decimation) + 1;
+    if (count < required)
+        return result;
+    const double analysisRate = sampleRate / static_cast<double>(decimation);
+
     double mean = 0.0;
     for (std::size_t i = 0; i < windowSize; ++i)
-        mean += samples[i];
+        mean += samples[i * static_cast<std::size_t>(decimation)];
     mean /= static_cast<double>(windowSize);
 
     double energy = 0.0;
     for (std::size_t i = 0; i < windowSize; ++i)
     {
-        const double value = static_cast<double>(samples[i]) - mean;
+        const double value = static_cast<double>(samples[i * static_cast<std::size_t>(decimation)]) - mean;
         energy += value * value;
     }
     if (energy / static_cast<double>(windowSize) < 1.0e-7)
         return result;
 
-    const int lowerLag = std::max(2, static_cast<int>(sampleRate / 1000.0));
-    const int upperLag = std::min(maxLag, static_cast<int>(sampleRate / 65.0));
+    const int lowerLag = std::max(2, static_cast<int>(analysisRate / 1200.0));
+    const int upperLag = std::min(maxLag, static_cast<int>(analysisRate / 55.0));
     if (upperLag <= lowerLag || upperLag >= static_cast<int>(windowSize / 2))
         return result;
 
@@ -40,8 +47,9 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
         const std::size_t limit = windowSize - static_cast<std::size_t>(tau);
         for (std::size_t i = 0; i < limit; ++i)
         {
-            const double a = static_cast<double>(samples[i]) - mean;
-            const double b = static_cast<double>(samples[i + static_cast<std::size_t>(tau)]) - mean;
+            const std::size_t stride = static_cast<std::size_t>(decimation);
+            const double a = static_cast<double>(samples[i * stride]) - mean;
+            const double b = static_cast<double>(samples[(i + static_cast<std::size_t>(tau)) * stride]) - mean;
             const double delta = a - b;
             sum += delta * delta;
         }
@@ -58,7 +66,8 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
                 : 1.0f;
     }
 
-    constexpr float yinThreshold = 0.15f;
+    const float trackingAmount = std::clamp(tracking, 0.0f, 100.0f) / 100.0f;
+    const float yinThreshold = 0.10f + 0.12f * trackingAmount;
     int bestLag = -1;
     for (int tau = lowerLag; tau <= upperLag; ++tau)
     {
@@ -104,11 +113,11 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
 
     const float periodicity = normalizedDifference[static_cast<std::size_t>(bestLag)];
     result.confidence = std::clamp(1.0f - periodicity, 0.0f, 1.0f);
-    result.voiced = result.confidence >= 0.70f && refinedLag > 0.0f;
+    result.voiced = result.confidence >= (0.88f - 0.28f * trackingAmount) && refinedLag > 0.0f;
     if (!result.voiced)
         return result;
 
-    result.frequencyHz = static_cast<float>(sampleRate) / refinedLag;
+    result.frequencyHz = static_cast<float>(analysisRate) / refinedLag;
     result.midiNote = 69.0f + 12.0f * std::log2(result.frequencyHz / 440.0f);
     const int nearestMidi = static_cast<int>(std::lround(result.midiNote));
     const int target = quantizeMidi(nearestMidi, key, scale);
