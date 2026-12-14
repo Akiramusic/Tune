@@ -45,6 +45,9 @@ SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioPr
     undoButton.onClick = [this] { undoEdit(); };
     redoButton.onClick = [this] { redoEdit(); };
     bypassButton.onClick = [this] { toggleSelectedBypass(); };
+    undoButton.setEnabled(false);
+    redoButton.setEnabled(false);
+    bypassButton.setEnabled(false);
 
     auto& state = audioProcessor.parameters;
     retuneAttachment = std::make_unique<SliderAttachment>(state, "retuneSpeed", retuneSpeed);
@@ -136,7 +139,9 @@ void SpiritTuneAudioProcessorEditor::mouseDown(const juce::MouseEvent& event)
         dragStartBypassed = audioProcessor.isPhraseNoteBypassed(
             selectedStartSample, selectedEndSample, bestNote);
         dragChanged = false;
+        bypassButton.setEnabled(true);
         bypassButton.setToggleState(dragStartBypassed, juce::dontSendNotification);
+        bypassButton.setButtonText(dragStartBypassed ? "BYPASSED" : "BYPASS");
         repaint(24, 420, 752, 140);
     }
 }
@@ -178,6 +183,8 @@ void SpiritTuneAudioProcessorEditor::recordEdit(const EditCommand& command)
     if (undoStack.size() > 100)
         undoStack.erase(undoStack.begin());
     redoStack.clear();
+    undoButton.setEnabled(!undoStack.empty());
+    redoButton.setEnabled(false);
 }
 
 void SpiritTuneAudioProcessorEditor::applyEditState(const EditCommand& command, bool useAfter)
@@ -203,6 +210,8 @@ void SpiritTuneAudioProcessorEditor::undoEdit()
     undoStack.pop_back();
     applyEditState(command, false);
     redoStack.push_back(command);
+    undoButton.setEnabled(!undoStack.empty());
+    redoButton.setEnabled(true);
 }
 
 void SpiritTuneAudioProcessorEditor::redoEdit()
@@ -213,6 +222,8 @@ void SpiritTuneAudioProcessorEditor::redoEdit()
     redoStack.pop_back();
     applyEditState(command, true);
     undoStack.push_back(command);
+    undoButton.setEnabled(true);
+    redoButton.setEnabled(!redoStack.empty());
 }
 
 void SpiritTuneAudioProcessorEditor::toggleSelectedBypass()
@@ -230,6 +241,7 @@ void SpiritTuneAudioProcessorEditor::toggleSelectedBypass()
     recordEdit({ selectedStartSample, selectedEndSample, selectedTargetMidiNote,
                  offset, offset, before, after });
     bypassButton.setToggleState(after, juce::dontSendNotification);
+    bypassButton.setButtonText(after ? "BYPASSED" : "BYPASS");
     repaint(24, 420, 752, 140);
 }
 
