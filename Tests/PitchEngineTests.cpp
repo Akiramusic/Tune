@@ -46,7 +46,7 @@ int main()
     ok &= check(bass.voiced && std::abs(bass.frequencyHz - 55.0f) < 2.0f,
                 "55 Hz bass vocal detection");
 
-    // A 96 kHz host stream is analysed after safe decimation to the 48 kHz range.
+    // A 96 kHz host stream is analysed after safe decimation to the 24 kHz range.
     std::array<float, 8192> highRateTone {};
     for (std::size_t i = 0; i < highRateTone.size(); ++i)
         highRateTone[i] = 0.5f * std::sin(2.0 * pi * 220.0
