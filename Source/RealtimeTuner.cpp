@@ -8,6 +8,8 @@ namespace spirit
 void RealtimeTuner::prepare(double sampleRate, int maximumBlockSize, int channels)
 {
     sampleRateHz = std::max(8000.0, sampleRate);
+    decimationFactor = std::max(1, static_cast<int>(std::ceil(sampleRateHz / 48000.0)));
+    analysisRateHz = sampleRateHz / static_cast<double>(decimationFactor);
     channelCount = juce::jlimit(1, maximumChannels, channels);
     preparedBlockSize = std::max(1, maximumBlockSize);
 
@@ -25,6 +27,8 @@ void RealtimeTuner::reset() noexcept
     analysisWritePosition = 0;
     samplesUntilAnalysis = analysisInterval;
     samplesSinceVoice = 0;
+    decimationCounter = 0;
+    decimationAccumulator = 0.0f;
     sustainedNoteSamples = 0;
     analysisReady = false;
     hasTarget = false;
@@ -43,7 +47,7 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
                                          % analysisRing.size()];
 
     latestPitch = detector.analyse(analysisFrame.data(), analysisFrame.size(),
-                                   sampleRateHz, key, scale, flexTune, tracking);
+                                   analysisRateHz, key, scale, flexTune, tracking);
     if (latestPitch.voiced)
     {
         samplesSinceVoice = 0;
@@ -88,20 +92,29 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
     for (int i = 0; i < samples; ++i)
     {
         const float mono = 0.5f * (left[i] + right[i]);
-        analysisRing[static_cast<std::size_t>(analysisWritePosition)] = mono;
-        analysisWritePosition = (analysisWritePosition + 1)
-                              % static_cast<int>(analysisRing.size());
+        decimationAccumulator += mono;
+        ++decimationCounter;
         ++samplesSinceVoice;
 
-        if (analysisWritePosition == 0)
-            analysisReady = true;
-
-        --samplesUntilAnalysis;
-        if (samplesUntilAnalysis <= 0)
+        if (decimationCounter >= decimationFactor)
         {
-            if (analysisReady)
-                analyseLatestFrame(key, scale, flexTune, tracking);
-            samplesUntilAnalysis = analysisInterval;
+            const float decimatedSample = decimationAccumulator / static_cast<float>(decimationFactor);
+            analysisRing[static_cast<std::size_t>(analysisWritePosition)] = decimatedSample;
+            analysisWritePosition = (analysisWritePosition + 1)
+                                  % static_cast<int>(analysisRing.size());
+            decimationCounter = 0;
+            decimationAccumulator = 0.0f;
+
+            if (analysisWritePosition == 0)
+                analysisReady = true;
+
+            --samplesUntilAnalysis;
+            if (samplesUntilAnalysis <= 0)
+            {
+                if (analysisReady)
+                    analyseLatestFrame(key, scale, flexTune, tracking);
+                samplesUntilAnalysis = analysisInterval;
+            }
         }
     }
 
