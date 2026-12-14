@@ -126,8 +126,7 @@ juce::AudioProcessorEditor* SpiritTuneAudioProcessor::createEditor()
     return new SpiritTuneAudioProcessorEditor(*this);
 }
 
-void SpiritTuneAudioProcessor::setManualNoteOffset(int midiNote, float semitones,
-                                                     double startPpq, double endPpq) noexcept
+void SpiritTuneAudioProcessor::setManualNoteOffset(int midiNote, float semitones) noexcept
 {
     if (midiNote < 0 || midiNote >= 128 || !std::isfinite(semitones))
         return;
@@ -148,7 +147,8 @@ void SpiritTuneAudioProcessor::setManualNoteOffset(int midiNote, float semitones
 
 bool SpiritTuneAudioProcessor::setPhraseNoteOffset(std::uint64_t startSample,
                                                     std::uint64_t endSample,
-                                                    int midiNote, float semitones) noexcept
+                                                    int midiNote, float semitones,
+                                                     double startPpq, double endPpq) noexcept
 {
     if (endSample < startSample || midiNote < 0 || midiNote >= 128 || !std::isfinite(semitones))
         return false;
