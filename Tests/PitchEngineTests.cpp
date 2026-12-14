@@ -90,6 +90,9 @@ int main()
     ok &= check(std::abs(beatAtStart - 12.0) < 1.0e-12, "PPQ block start");
     ok &= check(std::abs(beatAfterOneSecond - 14.0) < 1.0e-12,
                 "PPQ advances by tempo over sample time");
+    const double beatAfterTempoChange = spirit::sampleOffsetToPpq(14.0, 60.0, 24000.0, 48000.0);
+    ok &= check(std::abs(beatAfterTempoChange - 14.5) < 1.0e-12,
+                "PPQ re-anchors cleanly when host tempo changes between blocks");
     ok &= check(std::abs(negativePreRoll - 0.25) < 1.0e-12,
                 "negative PPQ pre-roll remains valid");
     ok &= check(std::isnan(spirit::sampleOffsetToPpq(0.0, 0.0, 10.0, 48000.0)),
