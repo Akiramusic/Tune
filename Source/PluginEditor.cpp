@@ -3,7 +3,7 @@
 SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioProcessor& p)
     : AudioProcessorEditor(&p), audioProcessor(p)
 {
-    setSize(700, 440);
+    setSize(800, 440);
 
     styleSlider(retuneSpeed, "RETUNE");
     styleSlider(humanize, "HUMANIZE");
@@ -13,7 +13,7 @@ SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioPr
     styleSlider(vibrato, "VIBRATO");
     styleSlider(hyperpop, "HYPERPOP");
 
-    for (auto* combo : { &keySelector, &scaleSelector, &modeSelector })
+    for (auto* combo : { &keySelector, &scaleSelector, &modeSelector, &inputTypeSelector })
     {
         combo->setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xff202027));
         combo->setColour(juce::ComboBox::textColourId, juce::Colours::white);
@@ -23,6 +23,7 @@ SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioPr
     keySelector.addItemList(juce::StringArray{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}, 1);
     scaleSelector.addItemList(juce::StringArray{"Major", "Minor", "Chromatic"}, 1);
     modeSelector.addItemList(juce::StringArray{"Modern", "Hard Tune"}, 1);
+    inputTypeSelector.addItemList(juce::StringArray{"Soprano", "Alto/Tenor", "Low Male", "Instrument"}, 1);
 
     auto& state = audioProcessor.parameters;
     retuneAttachment = std::make_unique<SliderAttachment>(state, "retuneSpeed", retuneSpeed);
@@ -35,6 +36,7 @@ SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioPr
     keyAttachment = std::make_unique<ComboAttachment>(state, "key", keySelector);
     scaleAttachment = std::make_unique<ComboAttachment>(state, "scale", scaleSelector);
     modeAttachment = std::make_unique<ComboAttachment>(state, "mode", modeSelector);
+    inputTypeAttachment = std::make_unique<ComboAttachment>(state, "inputType", inputTypeSelector);
 }
 
 void SpiritTuneAudioProcessorEditor::styleSlider(juce::Slider& slider, const juce::String& name)
@@ -59,7 +61,7 @@ void SpiritTuneAudioProcessorEditor::paint(juce::Graphics& g)
     g.setFont(juce::Font(11.0f));
     g.drawText("VOCAL ENGINE  /  LOCAL-FIRST", 30, 55, 300, 18, juce::Justification::left);
     g.setColour(juce::Colour(0xff34343d));
-    g.drawLine(28.0f, 84.0f, 672.0f, 84.0f, 1.0f);
+    g.drawLine(28.0f, 84.0f, 772.0f, 84.0f, 1.0f);
     g.setColour(juce::Colour(0xff777783));
     g.drawText("PITCH CONTROL", 30, 96, 180, 18, juce::Justification::left);
     g.drawText("VOICE DESIGN", 30, 258, 180, 18, juce::Justification::left);
@@ -87,4 +89,5 @@ void SpiritTuneAudioProcessorEditor::resized()
     modeSelector.setBounds(450, 90, 72, 30);
     keySelector.setBounds(530, 90, 64, 30);
     scaleSelector.setBounds(602, 90, 90, 30);
+    inputTypeSelector.setBounds(700, 90, 92, 30);
 }
