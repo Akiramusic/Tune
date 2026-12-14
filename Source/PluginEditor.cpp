@@ -139,8 +139,28 @@ void SpiritTuneAudioProcessorEditor::updateLocalPitchInsight()
                                        / static_cast<double>(voicedCount);
     const float pitchRange = maximumDeviation - minimumDeviation;
 
+    // Find the strongest sustained per-note offset, rather than averaging
+    // every note together and hiding one consistently sharp/flat phrase.
+    float largestNoteError = 0.0f;
+    for (std::size_t i = 0; i < noteSegmentCount; ++i)
+    {
+        const auto& segment = noteSegments[i];
+        if (segment.frameCount < 4 || segment.meanConfidence < 0.55f)
+            continue;
+        const float error = segment.meanMidiNote - static_cast<float>(segment.targetMidiNote);
+        if (std::abs(error) > std::abs(largestNoteError))
+            largestNoteError = error;
+    }
+
     if (averageConfidence < 0.55)
         localPitchInsight = "Low pitch confidence — reduce bleed or improve the input level.";
+    else if (std::abs(largestNoteError) > 0.35f)
+    {
+        const int cents = juce::roundToInt(std::abs(largestNoteError) * 100.0f);
+        localPitchInsight = "Note segment is about " + juce::String(cents) + " cents "
+                          + (largestNoteError < 0.0f ? "flat" : "sharp")
+                          + " — review Retune and Flex-Tune.";
+    }
     else if (averageDeviationCents > 38.0 && pitchRange < 0.55f)
         localPitchInsight = "Possible pitch drift — try a faster Retune setting.";
     else if (pitchRange > 0.75f)
