@@ -14,11 +14,12 @@ A native vocal pitch-correction plugin built with C++17 and JUCE.
 - HYPERPOP macro tightens the tuning window, accelerates retuning, and adds a restrained formant lift for a more synthetic vocal character.
 - Modern response and instant Hard Tune response.
 - Parameter state saved through JUCE AudioProcessorValueTreeState.
+- Live pitch-capture lane in the editor, fed by a bounded lock-free single-producer/single-consumer queue; the audio thread never waits for the UI.
 - Pitch detector regression tests (A4 at 44.1 kHz, A3 at 96 kHz, silence rejection, MIDI conversion and scale quantization).
 
 ## Important limitations
 
-This is an early functional DSP milestone, not yet a finished commercial-grade Auto-Tune replacement. The current detector is monophonic and intended for a lead vocal or other single-pitch source. The vibrato-preservation stage is an initial periodicity-gated implementation and still needs listening tests across singers and styles. A dedicated Classic algorithm, manual Pitch Editor, per-note bypass, scale learning, and SPIRIT AI are not implemented yet. The current formant stage is based on a general-purpose polyphonic pitch/time stretcher and needs listening tests against real vocals.
+This is an early functional DSP milestone, not yet a finished commercial-grade Auto-Tune replacement. The current detector is monophonic and intended for a lead vocal or other single-pitch source. The vibrato-preservation stage is an initial periodicity-gated implementation and still needs listening tests across singers and styles. A dedicated Classic algorithm, editable note segments and per-note bypass, scale learning, and SPIRIT AI are not implemented yet. The current Pitch Editor milestone is a live pitch-trace/capture view, not yet a playback-linked note editor. The current formant stage is based on a general-purpose polyphonic pitch/time stretcher and needs listening tests against real vocals.
 
 ## Architecture
 
