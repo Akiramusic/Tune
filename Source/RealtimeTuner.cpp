@@ -1,0 +1,152 @@
+#include "RealtimeTuner.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace spirit
+{
+void RealtimeTuner::prepare(double sampleRate, int maximumBlockSize, int channels)
+{
+    sampleRateHz = std::max(8000.0, sampleRate);
+    channelCount = juce::jlimit(1, maximumChannels, channels);
+    preparedBlockSize = std::max(1, maximumBlockSize);
+
+    shifterInput.setSize(channelCount, preparedBlockSize, false, true, true);
+    shifterOutput.setSize(channelCount, preparedBlockSize, false, true, true);
+
+    shifter.presetDefault(channelCount, static_cast<float>(sampleRateHz));
+    reset();
+}
+
+void RealtimeTuner::reset() noexcept
+{
+    analysisRing.fill(0.0f);
+    analysisFrame.fill(0.0f);
+    analysisWritePosition = 0;
+    samplesUntilAnalysis = analysisInterval;
+    samplesSinceVoice = 0;
+    sustainedNoteSamples = 0;
+    analysisReady = false;
+    hasTarget = false;
+    latestPitch = {};
+    targetCorrection = 0.0f;
+    smoothedCorrection = 0.0f;
+    activeTargetNote = -1.0f;
+    shifter.reset();
+}
+
+void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float tracking) noexcept
+{
+    // The ring is copied oldest-to-newest into a contiguous analysis frame.
+    for (std::size_t i = 0; i < analysisFrame.size(); ++i)
+        analysisFrame[i] = analysisRing[(static_cast<std::size_t>(analysisWritePosition) + i)
+                                         % analysisRing.size()];
+
+    latestPitch = detector.analyse(analysisFrame.data(), analysisFrame.size(),
+                                   sampleRateHz, key, scale, flexTune, tracking);
+    if (latestPitch.voiced)
+    {
+        samplesSinceVoice = 0;
+        const float newTarget = latestPitch.targetMidiNote;
+        if (activeTargetNote >= 0.0f && std::abs(newTarget - activeTargetNote) < 0.35f)
+            sustainedNoteSamples += analysisInterval;
+        else
+            sustainedNoteSamples = 0;
+
+        activeTargetNote = newTarget;
+        targetCorrection = latestPitch.correctionSemitones;
+        hasTarget = true;
+    }
+    else
+    {
+        // Hold the last stable correction briefly through consonants and breath gaps.
+        if (hasTarget && samplesSinceVoice > static_cast<int>(sampleRateHz * 0.08))
+        {
+            targetCorrection = 0.0f;
+            activeTargetNote = -1.0f;
+            sustainedNoteSamples = 0;
+            hasTarget = false;
+        }
+    }
+}
+
+void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
+                            int key, int scale,
+                            float retuneSpeedMs, float humanize, float flexTune,
+                            float tracking, float formantSemitones,
+                            bool classicMode) noexcept
+{
+    const int samples = audio.getNumSamples();
+    const int channels = std::min(channelCount, audio.getNumChannels());
+    if (samples <= 0 || channels <= 0 || samples > preparedBlockSize)
+        return;
+
+    // Analyse the original vocal before pitch shifting. The detector runs at a
+    // fixed cadence, independent of the host's variable audio block size.
+    const float* left = audio.getReadPointer(0);
+    const float* right = channels > 1 ? audio.getReadPointer(1) : left;
+    for (int i = 0; i < samples; ++i)
+    {
+        const float mono = 0.5f * (left[i] + right[i]);
+        analysisRing[static_cast<std::size_t>(analysisWritePosition)] = mono;
+        analysisWritePosition = (analysisWritePosition + 1)
+                              % static_cast<int>(analysisRing.size());
+        ++samplesSinceVoice;
+
+        if (analysisWritePosition == 0)
+            analysisReady = true;
+
+        --samplesUntilAnalysis;
+        if (samplesUntilAnalysis <= 0)
+        {
+            if (analysisReady)
+                analyseLatestFrame(key, scale, flexTune, tracking);
+            samplesUntilAnalysis = analysisInterval;
+        }
+    }
+
+    const float humanizeMs = sustainedNoteSamples > static_cast<int>(sampleRateHz * 0.25)
+        ? std::clamp(humanize, 0.0f, 100.0f) * 0.8f : 0.0f;
+    const float effectiveRetuneMs = classicMode ? 0.0f
+        : std::clamp(retuneSpeedMs, 0.0f, 100.0f) + humanizeMs;
+
+    if (effectiveRetuneMs <= 0.01f)
+    {
+        smoothedCorrection = targetCorrection;
+    }
+    else
+    {
+        const float timeConstant = effectiveRetuneMs * 0.001f;
+        const float coefficient = std::exp(-static_cast<float>(samples)
+                                           / (static_cast<float>(sampleRateHz) * timeConstant));
+        smoothedCorrection = targetCorrection
+                           + coefficient * (smoothedCorrection - targetCorrection);
+    }
+
+    shifter.setTransposeSemitones(smoothedCorrection);
+    if (latestPitch.voiced && latestPitch.frequencyHz > 0.0f)
+        shifter.setFormantBase(latestPitch.frequencyHz / static_cast<float>(sampleRateHz));
+    shifter.setFormantFactor(std::pow(2.0f,
+        std::clamp(formantSemitones, -12.0f, 12.0f) / 12.0f));
+
+    for (int channel = 0; channel < channels; ++channel)
+    {
+        auto* in = shifterInput.getWritePointer(channel);
+        auto* out = shifterOutput.getWritePointer(channel);
+        const auto* source = audio.getReadPointer(channel);
+        juce::FloatVectorOperations::copy(in, source, samples);
+        inputPointers[static_cast<std::size_t>(channel)] = in;
+        outputPointers[static_cast<std::size_t>(channel)] = out;
+    }
+
+    shifter.process(inputPointers.data(), samples, outputPointers.data(), samples);
+
+    for (int channel = 0; channel < channels; ++channel)
+        audio.copyFrom(channel, 0, shifterOutput, channel, 0, samples);
+}
+
+int RealtimeTuner::getLatencySamples() const noexcept
+{
+    return shifter.inputLatency() + shifter.outputLatency();
+}
+}
