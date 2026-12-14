@@ -8,13 +8,14 @@
 #include <atomic>
 #include <cstdint>
 #include <cstddef>
+#include <limits>
 
 namespace spirit
 {
 struct PitchFrame
 {
     std::uint64_t samplePosition = 0;
-    double ppqPosition = -1.0;
+    double ppqPosition = std::numeric_limits<double>::quiet_NaN();
     float midiNote = 0.0f;
     float confidence = 0.0f;
     int targetMidiNote = -1;
@@ -81,8 +82,8 @@ private:
     std::uint64_t sampleClock = 0;
     bool hasHostClock = false;
     std::uint64_t ppqBlockStartSample = 0;
-    double ppqBlockStart = -1.0;
-    double ppqTempo = -1.0;
+    double ppqBlockStart = std::numeric_limits<double>::quiet_NaN();
+    double ppqTempo = std::numeric_limits<double>::quiet_NaN();
     std::array<std::atomic<float>, 128> manualNoteOffsets {};
     struct PhraseEditSlot
     {
