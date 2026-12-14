@@ -10,6 +10,7 @@ A native vocal pitch-correction plugin built with C++17 and JUCE.
 - Sample-rate-aware analysis for common 44.1–192 kHz DAW sessions.
 - Real-time pitch shifting using Signalsmith Stretch.
 - Retune Speed, Humanize-on-sustained-notes, Flex-Tune tolerance, Tracking sensitivity, vibrato-preserving correction smoothing, and smoothed formant shift controls.
+- HYPERPOP macro tightens the tuning window, accelerates retuning, and adds a restrained formant lift for a more synthetic vocal character.
 - Modern response and instant Hard Tune response.
 - Parameter state saved through JUCE AudioProcessorValueTreeState.
 - Pitch detector regression tests (A4 at 44.1 kHz, A3 at 96 kHz, silence rejection, MIDI conversion and scale quantization).
