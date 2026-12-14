@@ -34,10 +34,8 @@ public:
 
     juce::AudioProcessorValueTreeState parameters;
     bool popPitchFrame(spirit::PitchFrame& frame) noexcept { return tuner.tryPopPitchFrame(frame); }
-    void setManualNoteOffset(int midiNote, float semitones) noexcept
-    {
-        tuner.setManualNoteOffset(midiNote, semitones);
-    }
+    void setManualNoteOffset(int midiNote, float semitones) noexcept;
+    float getManualNoteOffset(int midiNote) const noexcept;
 
 private:
     spirit::RealtimeTuner tuner;
