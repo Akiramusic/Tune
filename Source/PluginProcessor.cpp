@@ -261,6 +261,11 @@ bool SpiritTuneAudioProcessor::setPhraseNoteBypassed(std::uint64_t startSample,
         entry.setProperty("startPpq", startPpq, nullptr);
         entry.setProperty("endPpq", endPpq, nullptr);
     }
+    else
+    {
+        entry.removeProperty("startPpq", nullptr);
+        entry.removeProperty("endPpq", nullptr);
+    }
     entry.setProperty("bypassed", bypassed, nullptr);
     return true;
 }
