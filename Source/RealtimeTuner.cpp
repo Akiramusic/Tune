@@ -205,6 +205,13 @@ void RealtimeTuner::publishPitchFrame() noexcept
     pitchQueueWrite.store(next, std::memory_order_release);
 }
 
+void RealtimeTuner::setManualNoteOffset(int midiNote, float semitones) noexcept
+{
+    if (midiNote >= 0 && midiNote < static_cast<int>(manualNoteOffsets.size()))
+        manualNoteOffsets[static_cast<std::size_t>(midiNote)].store(
+            std::clamp(semitones, -12.0f, 12.0f), std::memory_order_relaxed);
+}
+
 bool RealtimeTuner::tryPopPitchFrame(PitchFrame& frame) noexcept
 {
     const auto read = pitchQueueRead.load(std::memory_order_relaxed);
@@ -320,17 +327,24 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         const float effectiveRetuneMs = hardTuneMode ? 0.0f
             : std::clamp(retuneSpeedMs, 0.0f, 100.0f) * hyperpopTightening + humanizeMs;
 
+        float manualNoteOffset = 0.0f;
+        const int activeMidi = juce::roundToInt(activeTargetNote);
+        if (activeMidi >= 0 && activeMidi < static_cast<int>(manualNoteOffsets.size()))
+            manualNoteOffset = manualNoteOffsets[static_cast<std::size_t>(activeMidi)]
+                                   .load(std::memory_order_relaxed);
+        const float requestedCorrection = targetCorrection + manualNoteOffset;
+
         if (effectiveRetuneMs <= 0.01f)
         {
-            smoothedCorrection = targetCorrection;
+            smoothedCorrection = requestedCorrection;
         }
         else
         {
             const float timeConstant = effectiveRetuneMs * 0.001f;
             const float coefficient = std::exp(-static_cast<float>(chunkSamples)
                                                / (static_cast<float>(sampleRateHz) * timeConstant));
-            smoothedCorrection = targetCorrection
-                               + coefficient * (smoothedCorrection - targetCorrection);
+            smoothedCorrection = requestedCorrection
+                               + coefficient * (smoothedCorrection - requestedCorrection);
         }
 
         shifter.setTransposeSemitones(smoothedCorrection);
