@@ -1,0 +1,36 @@
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+
+namespace spirit
+{
+struct PitchResult
+{
+    float frequencyHz = 0.0f;
+    float midiNote = 0.0f;
+    float confidence = 0.0f;
+    float targetMidiNote = 0.0f;
+    float correctionSemitones = 0.0f;
+    bool voiced = false;
+};
+
+class PitchEngine final
+{
+public:
+    static constexpr std::size_t windowSize = 2048;
+
+    PitchResult analyse(const float* samples, std::size_t count, double sampleRate,
+                        int key, int scale, float flexTune = 0.0f) noexcept;
+
+    static int frequencyToMidi(float frequencyHz) noexcept;
+    static float midiToFrequency(float midiNote) noexcept;
+    static int quantizeMidi(int midiNote, int key, int scale) noexcept;
+
+private:
+    static constexpr int maxLag = 900;
+    std::array<float, maxLag + 1> difference {};
+    std::array<float, maxLag + 1> normalizedDifference {};
+};
+}
