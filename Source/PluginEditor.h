@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 #include "PluginProcessor.h"
 
@@ -29,11 +30,11 @@ private:
     struct EditCommand
     {
         std::uint64_t startSample = 0, endSample = 0;
-        double startPpq = std::numeric_limits<double>::quiet_NaN();
-        double endPpq = std::numeric_limits<double>::quiet_NaN();
         int midiNote = -1;
         float beforeOffset = 0.0f, afterOffset = 0.0f;
         bool beforeBypassed = false, afterBypassed = false;
+        double startPpq = std::numeric_limits<double>::quiet_NaN();
+        double endPpq = std::numeric_limits<double>::quiet_NaN();
     };
     std::vector<EditCommand> undoStack, redoStack;
     bool dragChanged = false;
