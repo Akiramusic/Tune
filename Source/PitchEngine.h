@@ -12,6 +12,7 @@ struct PitchResult
     float midiNote = 0.0f;
     float confidence = 0.0f;
     float targetMidiNote = 0.0f;
+    int quantizedMidiNote = -1;
     float correctionSemitones = 0.0f;
     bool voiced = false;
 };
