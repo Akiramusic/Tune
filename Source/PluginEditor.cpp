@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 
 #include <algorithm>
+#include <limits>
 
 SpiritTuneAudioProcessorEditor::SpiritTuneAudioProcessorEditor(SpiritTuneAudioProcessor& p)
     : AudioProcessorEditor(&p), audioProcessor(p)
@@ -93,6 +94,7 @@ void SpiritTuneAudioProcessorEditor::timerCallback()
     }
     if (receivedFrame)
     {
+        rebuildNoteSegments();
         updateLocalPitchInsight();
         repaint(24, 420, 752, 140);
     }
@@ -147,6 +149,68 @@ void SpiritTuneAudioProcessorEditor::updateLocalPitchInsight()
         localPitchInsight = "Pitch tracking looks stable.";
 }
 
+
+void SpiritTuneAudioProcessorEditor::rebuildNoteSegments()
+{
+    noteSegmentCount = 0;
+    const double sampleRate = std::max(8000.0, audioProcessor.getSampleRate());
+    const std::uint64_t maximumGap = static_cast<std::uint64_t>(sampleRate * 0.08);
+
+    PitchNoteSegment current;
+    double pitchSum = 0.0;
+    double confidenceSum = 0.0;
+    bool active = false;
+
+    const auto finishSegment = [this, &current, &pitchSum, &confidenceSum, &active]()
+    {
+        if (active && current.frameCount >= 3 && noteSegmentCount < noteSegmentCapacity)
+        {
+            current.meanMidiNote = static_cast<float>(pitchSum / current.frameCount);
+            current.meanConfidence = static_cast<float>(confidenceSum / current.frameCount);
+            noteSegments[noteSegmentCount++] = current;
+        }
+        active = false;
+        current = {};
+        pitchSum = 0.0;
+        confidenceSum = 0.0;
+    };
+
+    // Segment only in the editor thread. The audio callback publishes immutable
+    // pitch frames and never performs note grouping or dynamic allocation.
+    for (std::size_t i = 0; i < pitchHistoryCount; ++i)
+    {
+        const std::size_t index = (pitchHistoryWrite + pitchHistoryCapacity
+                                  - pitchHistoryCount + i) % pitchHistoryCapacity;
+        const auto& frame = pitchHistory[index];
+        if (!frame.voiced || frame.targetMidiNote < 0)
+        {
+            finishSegment();
+            continue;
+        }
+
+        const bool noteChanged = active && frame.targetMidiNote != current.targetMidiNote;
+        const bool gapTooLarge = active && frame.samplePosition > current.endSample
+                              && frame.samplePosition - current.endSample > maximumGap;
+        if (noteChanged || gapTooLarge)
+            finishSegment();
+
+        if (!active)
+        {
+            current.startSample = frame.samplePosition;
+            current.endSample = frame.samplePosition;
+            current.targetMidiNote = frame.targetMidiNote;
+            active = true;
+        }
+
+        current.endSample = frame.samplePosition;
+        if (current.frameCount < std::numeric_limits<std::uint16_t>::max())
+            ++current.frameCount;
+        pitchSum += frame.midiNote;
+        confidenceSum += frame.confidence;
+    }
+    finishSegment();
+}
+
 void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
 {
     const juce::Rectangle<float> panel(28.0f, 444.0f, 744.0f, 106.0f);
@@ -185,6 +249,40 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
         g.drawText("C" + octave, 40, static_cast<int>(y) - 9, 22, 14,
                    juce::Justification::left);
         g.setColour(juce::Colour(0xff303039));
+    }
+
+
+    // Stable note blocks sit behind the raw pitch trace. Their horizontal
+    // extent comes from captured sample positions, not wall-clock repaint time.
+    if (pitchHistoryCount > 0)
+    {
+        const std::size_t newestIndex = (pitchHistoryWrite + pitchHistoryCapacity - 1)
+                                      % pitchHistoryCapacity;
+        const std::uint64_t newestSample = pitchHistory[newestIndex].samplePosition;
+        const double sampleRate = std::max(8000.0, audioProcessor.getSampleRate());
+        const double visibleSamples = sampleRate * 5.0;
+        for (std::size_t i = 0; i < noteSegmentCount; ++i)
+        {
+            const auto& segment = noteSegments[i];
+            if (segment.startSample > newestSample
+                || newestSample - segment.endSample > static_cast<std::uint64_t>(visibleSamples))
+                continue;
+
+            const std::uint64_t visibleStart = std::max(segment.startSample,
+                newestSample > static_cast<std::uint64_t>(visibleSamples)
+                    ? newestSample - static_cast<std::uint64_t>(visibleSamples) : 0u);
+            const float leftAge = static_cast<float>(
+                static_cast<double>(newestSample - visibleStart) / visibleSamples);
+            const float rightAge = static_cast<float>(
+                static_cast<double>(newestSample - segment.endSample) / visibleSamples);
+            const float left = plot.getRight() - leftAge * plot.getWidth();
+            const float right = plot.getRight() - rightAge * plot.getWidth();
+            const float y = yForMidi(static_cast<float>(segment.targetMidiNote));
+            const float blockWidth = std::max(2.0f, right - left);
+            const float alpha = juce::jlimit(0.18f, 0.58f, 0.18f + segment.meanConfidence * 0.4f);
+            g.setColour(juce::Colour(0xffc5ff48).withAlpha(alpha));
+            g.fillRoundedRectangle(left, y - 3.0f, blockWidth, 6.0f, 2.0f);
+        }
     }
 
     if (pitchHistoryCount == 0)
