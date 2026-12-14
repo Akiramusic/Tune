@@ -198,7 +198,9 @@ void SpiritTuneAudioProcessorEditor::applyEditState(const EditCommand& command, 
     selectedTargetMidiNote = command.midiNote;
     selectedStartSample = command.startSample;
     selectedEndSample = command.endSample;
+    bypassButton.setEnabled(true);
     bypassButton.setToggleState(bypassed, juce::dontSendNotification);
+    bypassButton.setButtonText(bypassed ? "BYPASSED" : "BYPASS");
     repaint(24, 420, 752, 140);
 }
 
@@ -508,9 +510,13 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
             const float y = yForMidi(static_cast<float>(segment.targetMidiNote) + noteOffset);
             const bool selected = selectedTargetMidiNote == segment.targetMidiNote
                                && selectedStartSample == segment.startSample;
+            const bool bypassed = audioProcessor.isPhraseNoteBypassed(
+                segment.startSample, segment.endSample, segment.targetMidiNote);
             const float blockWidth = std::max(2.0f, right - left);
             const float alpha = juce::jlimit(0.18f, 0.58f, 0.18f + segment.meanConfidence * 0.4f);
-            g.setColour(selected ? juce::Colour(0xffffd166) : juce::Colour(0xffc5ff48).withAlpha(alpha));
+            const auto noteColour = bypassed ? juce::Colour(0xff777783)
+                                             : juce::Colour(0xffc5ff48);
+            g.setColour(selected ? juce::Colour(0xffffd166) : noteColour.withAlpha(alpha));
             g.fillRoundedRectangle(left, y - (selected ? 4.0f : 3.0f), blockWidth,
                                    selected ? 8.0f : 6.0f, 2.0f);
         }
