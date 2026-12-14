@@ -250,17 +250,23 @@ void RealtimeTuner::setManualNoteOffset(int midiNote, float semitones) noexcept
 }
 
 bool RealtimeTuner::setPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
-                                        int midiNote, float semitones) noexcept
+                                        int midiNote, float semitones, double startPpq, double endPpq) noexcept
 {
     if (midiNote < 0 || midiNote >= 128 || endSample < startSample || !std::isfinite(semitones))
         return false;
 
+    const bool ppqValid = std::isfinite(startPpq) && std::isfinite(endPpq) && endPpq >= startPpq;
     PhraseEditSlot* destination = nullptr;
     for (auto& slot : phraseEdits)
     {
-        if (slot.enabled.load(std::memory_order_acquire)
+        const bool slotPpq = slot.hasPpq.load(std::memory_order_relaxed);
+        const bool samePpq = ppqValid && slotPpq
+            && std::abs(slot.startPpq.load(std::memory_order_relaxed) - startPpq) < 1.0e-5
+            && std::abs(slot.endPpq.load(std::memory_order_relaxed) - endPpq) < 1.0e-5;
+        const bool sameSamples = !ppqValid && !slotPpq
             && slot.startSample.load(std::memory_order_relaxed) == startSample
-            && slot.endSample.load(std::memory_order_relaxed) == endSample
+            && slot.endSample.load(std::memory_order_relaxed) == endSample;
+        if (slot.enabled.load(std::memory_order_acquire) && (samePpq || sameSamples)
             && slot.midiNote.load(std::memory_order_relaxed) == midiNote)
         {
             destination = &slot;
@@ -277,19 +283,29 @@ bool RealtimeTuner::setPhraseNoteOffset(std::uint64_t startSample, std::uint64_t
     destination->endSample.store(endSample, std::memory_order_relaxed);
     destination->midiNote.store(midiNote, std::memory_order_relaxed);
     destination->semitones.store(std::clamp(semitones, -12.0f, 12.0f), std::memory_order_relaxed);
+    destination->startPpq.store(ppqValid ? startPpq : std::numeric_limits<double>::quiet_NaN(), std::memory_order_relaxed);
+    destination->endPpq.store(ppqValid ? endPpq : std::numeric_limits<double>::quiet_NaN(), std::memory_order_relaxed);
+    destination->hasPpq.store(ppqValid, std::memory_order_relaxed);
     destination->enabled.store(true, std::memory_order_release);
     return true;
 }
 
 bool RealtimeTuner::setPhraseNoteBypassed(std::uint64_t startSample,
                                                std::uint64_t endSample,
-                                               int midiNote, bool bypassed) noexcept
+                                               int midiNote, bool bypassed,
+                                               double startPpq, double endPpq) noexcept
 {
+    const bool ppqValid = std::isfinite(startPpq) && std::isfinite(endPpq) && endPpq >= startPpq;
     for (auto& slot : phraseEdits)
     {
-        if (slot.enabled.load(std::memory_order_acquire)
+        const bool slotPpq = slot.hasPpq.load(std::memory_order_relaxed);
+        const bool samePpq = ppqValid && slotPpq
+            && std::abs(slot.startPpq.load(std::memory_order_relaxed) - startPpq) < 1.0e-5
+            && std::abs(slot.endPpq.load(std::memory_order_relaxed) - endPpq) < 1.0e-5;
+        const bool sameSamples = !ppqValid && !slotPpq
             && slot.startSample.load(std::memory_order_relaxed) == startSample
-            && slot.endSample.load(std::memory_order_relaxed) == endSample
+            && slot.endSample.load(std::memory_order_relaxed) == endSample;
+        if (slot.enabled.load(std::memory_order_acquire) && (samePpq || sameSamples)
             && slot.midiNote.load(std::memory_order_relaxed) == midiNote)
         {
             slot.bypassed.store(bypassed, std::memory_order_release);
@@ -300,14 +316,22 @@ bool RealtimeTuner::setPhraseNoteBypassed(std::uint64_t startSample,
 }
 
 float RealtimeTuner::getPhraseNoteOffset(std::uint64_t startSample, std::uint64_t endSample,
-                                         int midiNote) const noexcept
+                                         int midiNote, double startPpq, double endPpq) const noexcept
 {
+    const bool ppqValid = std::isfinite(startPpq) && std::isfinite(endPpq) && endPpq >= startPpq;
     for (const auto& slot : phraseEdits)
-        if (slot.enabled.load(std::memory_order_acquire)
+    {
+        const bool slotPpq = slot.hasPpq.load(std::memory_order_relaxed);
+        const bool samePpq = ppqValid && slotPpq
+            && std::abs(slot.startPpq.load(std::memory_order_relaxed) - startPpq) < 1.0e-5
+            && std::abs(slot.endPpq.load(std::memory_order_relaxed) - endPpq) < 1.0e-5;
+        const bool sameSamples = !ppqValid && !slotPpq
             && slot.startSample.load(std::memory_order_relaxed) == startSample
-            && slot.endSample.load(std::memory_order_relaxed) == endSample
+            && slot.endSample.load(std::memory_order_relaxed) == endSample;
+        if (slot.enabled.load(std::memory_order_acquire) && (samePpq || sameSamples)
             && slot.midiNote.load(std::memory_order_relaxed) == midiNote)
             return slot.semitones.load(std::memory_order_relaxed);
+    }
     return 0.0f;
 }
 
@@ -453,6 +477,10 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                                    .load(std::memory_order_relaxed);
         const std::uint64_t editProbeSample = chunkStartSample
             + static_cast<std::uint64_t>(chunkSamples / 2);
+        const double editProbePpq = std::isfinite(ppqBlockStart)
+            ? sampleOffsetToPpq(ppqBlockStart, ppqTempo,
+                static_cast<double>(editProbeSample - ppqBlockStartSample), sampleRateHz)
+            : std::numeric_limits<double>::quiet_NaN();
         float phraseOffset = 0.0f;
         bool phraseBypassed = false;
         if (activeMidi >= 0 && activeMidi < 128)
@@ -461,10 +489,14 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
             {
                 if (!slot.enabled.load(std::memory_order_acquire))
                     continue;
-                const auto start = slot.startSample.load(std::memory_order_relaxed);
-                const auto end = slot.endSample.load(std::memory_order_relaxed);
-                if (slot.midiNote.load(std::memory_order_relaxed) == activeMidi
-                    && editProbeSample >= start && editProbeSample <= end)
+                const bool slotPpq = slot.hasPpq.load(std::memory_order_relaxed);
+                const bool editMatches = slotPpq && std::isfinite(editProbePpq)
+                    ? editProbePpq >= slot.startPpq.load(std::memory_order_relaxed)
+                      && editProbePpq <= slot.endPpq.load(std::memory_order_relaxed)
+                    : (!slotPpq
+                       && editProbeSample >= slot.startSample.load(std::memory_order_relaxed)
+                       && editProbeSample <= slot.endSample.load(std::memory_order_relaxed));
+                if (slot.midiNote.load(std::memory_order_relaxed) == activeMidi && editMatches)
                 {
                     phraseBypassed = slot.bypassed.load(std::memory_order_relaxed);
                     if (!phraseBypassed)
