@@ -16,13 +16,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpiritTuneAudioProcessor::cr
 
     params.push_back(std::make_unique<AudioParameterFloat>(
         ParameterID{"retuneSpeed", 1}, "Retune Speed",
-        NormalisableRange<float>(0.0f, 100.0f, 0.1f), 35.0f));
+        NormalisableRange<float>(0.0f, 100.0f, 0.1f), 20.0f));
     params.push_back(std::make_unique<AudioParameterFloat>(
         ParameterID{"humanize", 1}, "Humanize",
         NormalisableRange<float>(0.0f, 100.0f, 0.1f), 20.0f));
     params.push_back(std::make_unique<AudioParameterFloat>(
         ParameterID{"flexTune", 1}, "Flex-Tune",
-        NormalisableRange<float>(0.0f, 100.0f, 0.1f), 15.0f));
+        NormalisableRange<float>(0.0f, 100.0f, 0.1f), 20.0f));
     params.push_back(std::make_unique<AudioParameterFloat>(
         ParameterID{"formant", 1}, "Formant",
         NormalisableRange<float>(-12.0f, 12.0f, 0.01f), 0.0f));
@@ -32,6 +32,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpiritTuneAudioProcessor::cr
     params.push_back(std::make_unique<AudioParameterFloat>(
         ParameterID{"hyperpop", 1}, "HYPERPOP",
         NormalisableRange<float>(0.0f, 100.0f, 0.1f), 0.0f));
+
+    params.push_back(std::make_unique<AudioParameterFloat>(
+        ParameterID{"tracking", 1}, "Tracking",
+        NormalisableRange<float>(0.0f, 100.0f, 0.1f), 50.0f));
+    params.push_back(std::make_unique<AudioParameterChoice>(
+        ParameterID{"mode", 1}, "Algorithm",
+        StringArray{"Modern", "Classic"}, 0));
 
     params.push_back(std::make_unique<AudioParameterChoice>(
         ParameterID{"key", 1}, "Key",
@@ -43,8 +50,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpiritTuneAudioProcessor::cr
     return { params.begin(), params.end() };
 }
 
-void SpiritTuneAudioProcessor::prepareToPlay(double, int) {}
-void SpiritTuneAudioProcessor::releaseResources() {}
+void SpiritTuneAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
+{
+    tuner.prepare(sampleRate, samplesPerBlock, getTotalNumInputChannels());
+    setLatencySamples(tuner.getLatencySamples());
+}
+
+void SpiritTuneAudioProcessor::releaseResources()
+{
+    tuner.reset();
+}
 
 bool SpiritTuneAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
@@ -57,8 +72,22 @@ bool SpiritTuneAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts
 void SpiritTuneAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
-    // Milestone 1: transparent pass-through. Pitch processing will be added
-    // only after the detector/corrector has dedicated DSP regression tests.
+    const auto value = [this](const char* id) noexcept
+    {
+        const auto* parameter = parameters.getRawParameterValue(id);
+        return parameter != nullptr ? parameter->load(std::memory_order_relaxed) : 0.0f;
+    };
+
+    tuner.process(buffer,
+                  static_cast<int>(value("key")),
+                  static_cast<int>(value("scale")),
+                  value("retuneSpeed"),
+                  value("humanize"),
+                  value("flexTune"),
+                  value("tracking"),
+                  value("formant"),
+                  static_cast<int>(value("mode")) == 1);
+
     for (int channel = getTotalNumInputChannels(); channel < getTotalNumOutputChannels(); ++channel)
         buffer.clear(channel, 0, buffer.getNumSamples());
 }
