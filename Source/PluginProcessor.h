@@ -33,6 +33,7 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState parameters;
+    bool popPitchFrame(spirit::PitchFrame& frame) noexcept { return tuner.tryPopPitchFrame(frame); }
 
 private:
     spirit::RealtimeTuner tuner;
