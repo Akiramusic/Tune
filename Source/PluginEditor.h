@@ -38,6 +38,8 @@ private:
     std::size_t noteSegmentCount = 0;
     std::array<float, 128> manualNoteOffsets {};
     int selectedTargetMidiNote = -1;
+    std::uint64_t selectedStartSample = 0;
+    std::uint64_t selectedEndSample = 0;
     float dragStartY = 0.0f;
     float dragStartOffset = 0.0f;
     std::array<spirit::PitchFrame, pitchHistoryCapacity> pitchHistory {};
