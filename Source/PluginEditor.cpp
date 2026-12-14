@@ -77,9 +77,18 @@ void SpiritTuneAudioProcessorEditor::timerCallback()
     bool receivedFrame = false;
     while (audioProcessor.popPitchFrame(frame))
     {
+        // A transport restart or sample-rate re-prepare can reset the sample
+        // clock. Start a fresh visible trace rather than drawing backwards.
+        if (pitchHistoryCount > 0 && frame.samplePosition < lastSamplePosition)
+        {
+            pitchHistoryWrite = 0;
+            pitchHistoryCount = 0;
+        }
+
         pitchHistory[pitchHistoryWrite] = frame;
         pitchHistoryWrite = (pitchHistoryWrite + 1) % pitchHistoryCapacity;
         pitchHistoryCount = std::min(pitchHistoryCount + 1, pitchHistoryCapacity);
+        lastSamplePosition = frame.samplePosition;
         receivedFrame = true;
     }
     if (receivedFrame)
@@ -131,21 +140,45 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
         return;
     }
 
+    const std::size_t newestIndex = (pitchHistoryWrite + pitchHistoryCapacity - 1)
+                                  % pitchHistoryCapacity;
+    const std::uint64_t newestSample = pitchHistory[newestIndex].samplePosition;
+    const double sampleRate = std::max(8000.0, audioProcessor.getSampleRate());
+    const double visibleSamples = sampleRate * 5.0;
+
     juce::Path pitchPath;
     bool pathStarted = false;
+    std::uint64_t previousSample = 0;
     for (std::size_t i = 0; i < pitchHistoryCount; ++i)
     {
         const std::size_t index = (pitchHistoryWrite + pitchHistoryCapacity
                                   - pitchHistoryCount + i) % pitchHistoryCapacity;
         const auto& point = pitchHistory[index];
-        const float x = plot.getX() + (pitchHistoryCount > 1
-            ? static_cast<float>(i) / static_cast<float>(pitchHistoryCount - 1) * plot.getWidth()
-            : plot.getWidth());
-        if (!point.voiced)
+        if (point.samplePosition > newestSample)
         {
             pathStarted = false;
             continue;
         }
+
+        const auto ageSamples = newestSample - point.samplePosition;
+        if (static_cast<double>(ageSamples) > visibleSamples)
+        {
+            pathStarted = false;
+            continue;
+        }
+
+        const float age = static_cast<float>(static_cast<double>(ageSamples) / visibleSamples);
+        const float x = plot.getRight() - age * plot.getWidth();
+        if (!point.voiced)
+        {
+            pathStarted = false;
+            previousSample = point.samplePosition;
+            continue;
+        }
+
+        if (pathStarted && point.samplePosition - previousSample
+                               > static_cast<std::uint64_t>(sampleRate * 0.08))
+            pathStarted = false;
 
         const float y = yForMidi(point.midiNote);
         if (!pathStarted)
@@ -159,10 +192,17 @@ void SpiritTuneAudioProcessorEditor::drawPitchEditor(juce::Graphics& g)
         const float targetY = yForMidi(static_cast<float>(point.targetMidiNote));
         g.setColour(juce::Colour(0xffc5ff48).withAlpha(0.35f + 0.65f * point.confidence));
         g.fillEllipse(x - 2.0f, targetY - 2.0f, 4.0f, 4.0f);
+        previousSample = point.samplePosition;
     }
 
     g.setColour(juce::Colour(0xffe8e8ee));
     g.strokePath(pitchPath, juce::PathStrokeType(1.5f));
+    g.setColour(juce::Colour(0xff777783));
+    g.setFont(juce::Font(9.0f));
+    g.drawText("5 s", plot.getX(), plot.getBottom() - 10.0f, 24.0f, 10.0f,
+               juce::Justification::left);
+    g.drawText("NOW", plot.getRight() - 30.0f, plot.getBottom() - 10.0f, 28.0f, 10.0f,
+               juce::Justification::right);
 }
 
 void SpiritTuneAudioProcessorEditor::resized()
