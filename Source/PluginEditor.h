@@ -22,12 +22,25 @@ private:
     juce::Slider retuneSpeed, humanize, flexTune, tracking, formant, vibrato, hyperpop;
     juce::ComboBox keySelector, scaleSelector, modeSelector, inputTypeSelector;
     static constexpr std::size_t pitchHistoryCapacity = 512;
+    struct PitchNoteSegment
+    {
+        std::uint64_t startSample = 0;
+        std::uint64_t endSample = 0;
+        int targetMidiNote = -1;
+        float meanMidiNote = 0.0f;
+        float meanConfidence = 0.0f;
+        std::uint16_t frameCount = 0;
+    };
+    static constexpr std::size_t noteSegmentCapacity = 128;
+    std::array<PitchNoteSegment, noteSegmentCapacity> noteSegments {};
+    std::size_t noteSegmentCount = 0;
     std::array<spirit::PitchFrame, pitchHistoryCapacity> pitchHistory {};
     std::size_t pitchHistoryWrite = 0;
     std::size_t pitchHistoryCount = 0;
     std::uint64_t lastSamplePosition = 0;
     juce::String localPitchInsight { "Waiting for vocal input..." };
     void updateLocalPitchInsight();
+    void rebuildNoteSegments();
     void drawPitchEditor(juce::Graphics& g);
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
