@@ -38,7 +38,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpiritTuneAudioProcessor::cr
         NormalisableRange<float>(0.0f, 100.0f, 0.1f), 50.0f));
     params.push_back(std::make_unique<AudioParameterChoice>(
         ParameterID{"mode", 1}, "Algorithm",
-        StringArray{"Modern", "Classic"}, 0));
+        StringArray{"Modern", "Hard Tune"}, 0));
 
     params.push_back(std::make_unique<AudioParameterChoice>(
         ParameterID{"key", 1}, "Key",
