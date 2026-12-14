@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.24)
 
 project(SPIRIT_TUNE VERSION 0.1.0 LANGUAGES CXX)
 
@@ -14,6 +14,14 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(JUCE)
+
+FetchContent_Declare(
+    signalsmith_stretch
+    GIT_REPOSITORY https://github.com/Signalsmith-Audio/signalsmith-stretch.git
+    GIT_TAG main
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(signalsmith_stretch)
 
 juce_add_plugin(SpiritTune
     COMPANY_NAME "Akira Music"
@@ -34,6 +42,7 @@ juce_generate_juce_header(SpiritTune)
 
 target_sources(SpiritTune PRIVATE
     Source/PitchEngine.cpp
+    Source/RealtimeTuner.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
 )
@@ -47,6 +56,7 @@ target_compile_definitions(SpiritTune PUBLIC
 target_link_libraries(SpiritTune PRIVATE
     juce::juce_audio_utils
     juce::juce_dsp
+    signalsmith-stretch
     PUBLIC
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags
