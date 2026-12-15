@@ -29,7 +29,8 @@ class PitchMarkAnalyzer final
 public:
     static PitchMarkAnalysis analyse(const float* samples, std::size_t count,
                                      double sampleRate, float frequencyHz,
-                                     int preferredSlopePolarity = 1) noexcept
+                                     int preferredSlopePolarity = 1,
+                                     float preferredSeedPosition = -1.0f) noexcept
     {
         PitchMarkAnalysis result;
         if (samples == nullptr || count < 64
@@ -48,67 +49,79 @@ public:
             || initialPeriod > maximumPeriodSamples)
             return result;
 
-        // Search a full cycle of possible phase positions after the template's
-        // required look-behind. Restricting this to a narrow window can miss the
-        // chosen slope polarity when overlapping analysis frames move in phase.
-        const int seedMinimum = std::max(2, static_cast<int>(std::floor(initialPeriod * 0.65f)));
-        const int seedMaximum = std::min(
-            static_cast<int>(count) - 2,
-            static_cast<int>(std::ceil(initialPeriod * 1.65f)));
-        if (seedMaximum <= seedMinimum)
-            return result;
-
         int slopePolarity = preferredSlopePolarity;
-        if (slopePolarity == 0)
+        float seedPosition = preferredSeedPosition;
+        if (seedPosition >= 0.0f)
         {
-            double positiveSlopeEnergy = 0.0;
-            double negativeSlopeEnergy = 0.0;
+            // Reuse a previously validated mark in the shared audio of two
+            // overlapping frames. This avoids selecting a different strongest
+            // edge solely because the analysis window moved.
+            if (!std::isfinite(seedPosition) || seedPosition < 2.0f
+                || seedPosition > static_cast<float>(count - 2)
+                || slopePolarity == 0)
+                return result;
+        }
+        else
+        {
+            const int seedMinimum = std::max(
+                2, static_cast<int>(std::floor(initialPeriod * 0.65f)));
+            const int seedMaximum = std::min(
+                static_cast<int>(count) - 2,
+                static_cast<int>(std::ceil(initialPeriod * 1.65f)));
+            if (seedMaximum <= seedMinimum)
+                return result;
+
+            if (slopePolarity == 0)
+            {
+                double positiveSlopeEnergy = 0.0;
+                double negativeSlopeEnergy = 0.0;
+                for (int i = seedMinimum; i <= seedMaximum; ++i)
+                {
+                    const float slope = samples[static_cast<std::size_t>(i + 1)]
+                                      - samples[static_cast<std::size_t>(i - 1)];
+                    positiveSlopeEnergy += static_cast<double>(std::max(0.0f, slope))
+                                         * std::max(0.0f, slope);
+                    negativeSlopeEnergy += static_cast<double>(std::max(0.0f, -slope))
+                                         * std::max(0.0f, -slope);
+                }
+                slopePolarity = positiveSlopeEnergy >= negativeSlopeEnergy ? 1 : -1;
+            }
+
+            const auto slopeAt = [samples, slopePolarity](int index) noexcept
+            {
+                return static_cast<float>(slopePolarity)
+                    * (samples[static_cast<std::size_t>(index + 1)]
+                     - samples[static_cast<std::size_t>(index - 1)]);
+            };
+
+            int seedIndex = -1;
+            float strongestSlope = 0.0f;
             for (int i = seedMinimum; i <= seedMaximum; ++i)
             {
-                const float slope = samples[static_cast<std::size_t>(i + 1)]
-                                  - samples[static_cast<std::size_t>(i - 1)];
-                positiveSlopeEnergy += static_cast<double>(std::max(0.0f, slope))
-                                     * std::max(0.0f, slope);
-                negativeSlopeEnergy += static_cast<double>(std::max(0.0f, -slope))
-                                     * std::max(0.0f, -slope);
+                const float slope = slopeAt(i);
+                if (slope > strongestSlope)
+                {
+                    strongestSlope = slope;
+                    seedIndex = i;
+                }
             }
-            slopePolarity = positiveSlopeEnergy >= negativeSlopeEnergy ? 1 : -1;
-        }
-        result.slopePolarity = slopePolarity;
+            if (seedIndex < 0 || strongestSlope < minimumSeedSlope)
+                return result;
 
-        const auto slopeAt = [samples, slopePolarity](int index) noexcept
-        {
-            return static_cast<float>(slopePolarity)
-                * (samples[static_cast<std::size_t>(index + 1)]
-                 - samples[static_cast<std::size_t>(index - 1)]);
-        };
-
-        int seedIndex = -1;
-        float strongestSlope = 0.0f;
-        for (int i = seedMinimum; i <= seedMaximum; ++i)
-        {
-            const float slope = slopeAt(i);
-            if (slope > strongestSlope)
+            seedPosition = static_cast<float>(seedIndex);
+            if (seedIndex > seedMinimum && seedIndex < seedMaximum)
             {
-                strongestSlope = slope;
-                seedIndex = i;
+                const float left = slopeAt(seedIndex - 1);
+                const float centre = slopeAt(seedIndex);
+                const float right = slopeAt(seedIndex + 1);
+                const float denominator = left - 2.0f * centre + right;
+                if (std::abs(denominator) > 1.0e-8f)
+                    seedPosition += std::clamp(
+                        0.5f * (left - right) / denominator, -0.5f, 0.5f);
             }
         }
-        if (seedIndex < 0 || strongestSlope < minimumSeedSlope)
-            return result;
 
-        float seedPosition = static_cast<float>(seedIndex);
-        if (seedIndex > seedMinimum && seedIndex < seedMaximum)
-        {
-            const float left = slopeAt(seedIndex - 1);
-            const float centre = slopeAt(seedIndex);
-            const float right = slopeAt(seedIndex + 1);
-            const float denominator = left - 2.0f * centre + right;
-            if (std::abs(denominator) > 1.0e-8f)
-                seedPosition += std::clamp(
-                    0.5f * (left - right) / denominator, -0.5f, 0.5f);
-        }
-
+        result.slopePolarity = slopePolarity;
         result.positions[0] = seedPosition;
         result.count = 1;
         float periodEstimate = initialPeriod;
