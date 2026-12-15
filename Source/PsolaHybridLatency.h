@@ -13,6 +13,8 @@
 namespace spirit {
 
 struct PsolaHybridLatencyPlan {
+    static constexpr std::uint32_t maximumDelayAlignerSamples = 65535u;
+
     double sampleRate = 0.0;
     std::uint32_t signalsmithIntrinsicSamples = 0;
     std::uint32_t psolaRequiredSamples = 0;
@@ -27,7 +29,7 @@ struct PsolaHybridLatencyPlan {
                  std::uint32_t maximumGrainHalfWindowSamples,
                  std::uint32_t futureMarkSupportSamples,
                  std::uint32_t maximumAllowedOutputLatency =
-                     PsolaHybridMaximumDelayAlignerSamples) noexcept {
+                     maximumDelayAlignerSamples) noexcept {
         valid = false;
         if (!std::isfinite(hostSampleRate) || hostSampleRate < 8000.0
             || hostSampleRate > 384000.0
@@ -99,7 +101,8 @@ struct PsolaHybridLatencyStats {
 // The host's reported plugin latency must be commonOutputLatencySamples.
 class PsolaHybridAlignedMixer final {
 public:
-    static constexpr std::uint32_t maximumDelaySamples = 65535u;
+    static constexpr std::uint32_t maximumDelaySamples =
+        PsolaHybridLatencyPlan::maximumDelayAlignerSamples;
     static constexpr std::size_t ringCapacity = maximumDelaySamples + 1u;
 
     bool prepare(const PsolaHybridLatencyPlan& plan, int channels) noexcept {
@@ -151,7 +154,8 @@ public:
             samplesSinceReset_ >= plan_.psolaCompensationSamples;
 
         const auto delayed = readDelayed();
-        ++samplesSinceReset_;
+        if (samplesSinceReset_ < static_cast<std::uint32_t>(ringCapacity))
+            ++samplesSinceReset_;
         ++stats_.processedSamples;
         writePosition_ = (writePosition_ + 1u) % ringCapacity;
 
