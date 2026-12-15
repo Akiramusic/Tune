@@ -179,7 +179,7 @@ int main() {
     std::uint64_t lookAheadBlock = 0;
     double lastLookAheadCentre = -1.0;
     std::size_t lookAheadEvents = 0;
-    for (int block = 0; block < 20; ++block) {
+    for (int block = 0; block < 60; ++block) {
         const auto written = lookAheadScheduler.scheduleBlock(
             lookAheadBlock, 256, static_cast<float>(sourcePeriod),
             events.data(), events.size(), 512);
@@ -195,7 +195,7 @@ int main() {
         }
         lookAheadBlock += 256;
     }
-    ok &= check(lookAheadEvents > 20,
+    ok &= check(lookAheadEvents > 40,
                 "look-ahead scheduling continues emitting grains over adjacent callbacks");
     ok &= check(lookAheadScheduler.stats().timelineDiscontinuities == 0,
                 "future event scheduling preserves the current callback timeline");
