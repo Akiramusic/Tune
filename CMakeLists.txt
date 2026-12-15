@@ -48,8 +48,8 @@ target_sources(SpiritTune PRIVATE
     Source/VocalTransientGuard.h
     Source/PitchMarkAnalyzer.h
     Source/PsolaWindow.h
-        Source/PsolaGrainScheduler.h
-        Source/PsolaGrainRenderer.h
+    Source/PsolaGrainScheduler.h
+    Source/PsolaGrainRenderer.h
     Source/RealtimeTuner.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
