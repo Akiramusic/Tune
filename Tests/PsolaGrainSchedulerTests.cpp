@@ -169,6 +169,37 @@ int main() {
     ok &= check(highRateEventFound,
                 "host-sample-domain marks schedule correctly at 192 kHz");
 
+    // Event centres are emitted ahead of the current callback so each grain's
+    // leading half-window can be rendered before its destination samples are read.
+    spirit::PsolaGrainScheduler lookAheadScheduler;
+    ok &= check(lookAheadScheduler.prepare(48000.0, 4096),
+                "look-ahead scheduler prepares with its fixed delay");
+    for (int i = 0; i < 100; ++i)
+        lookAheadScheduler.pushInputMark(600.25 + static_cast<double>(i) * sourcePeriod);
+    std::uint64_t lookAheadBlock = 0;
+    double lastLookAheadCentre = -1.0;
+    std::size_t lookAheadEvents = 0;
+    for (int block = 0; block < 20; ++block) {
+        const auto written = lookAheadScheduler.scheduleBlock(
+            lookAheadBlock, 256, static_cast<float>(sourcePeriod),
+            events.data(), events.size(), 512);
+        for (std::size_t i = 0; i < written; ++i) {
+            ok &= check(events[i].outputMarkSample >= static_cast<double>(lookAheadBlock + 512)
+                            && events[i].outputMarkSample
+                                < static_cast<double>(lookAheadBlock + 768),
+                        "look-ahead grain centres fall in the future output interval");
+            ok &= check(events[i].outputMarkSample > lastLookAheadCentre,
+                        "look-ahead centres remain phase-continuous across host blocks");
+            lastLookAheadCentre = events[i].outputMarkSample;
+            ++lookAheadEvents;
+        }
+        lookAheadBlock += 256;
+    }
+    ok &= check(lookAheadEvents > 20,
+                "look-ahead scheduling continues emitting grains over adjacent callbacks");
+    ok &= check(lookAheadScheduler.stats().timelineDiscontinuities == 0,
+                "future event scheduling preserves the current callback timeline");
+
     scheduler.reset();
     for (std::size_t i = 0; i < spirit::PsolaGrainScheduler::markCapacity + 20; ++i)
         scheduler.pushInputMark(100000.0 + static_cast<double>(i) * sourcePeriod);
