@@ -11,6 +11,8 @@ struct PsolaGrainEvent {
     double sourceMarkSample = 0.0;
     double outputMarkSample = 0.0;
     float sourcePeriodSamples = 0.0f;
+    float sourcePeriodBeforeSamples = 0.0f;
+    float sourcePeriodAfterSamples = 0.0f;
     float synthesisPeriodSamples = 0.0f;
     float pitchRatio = 1.0f;
     std::uint64_t sequence = 0;
@@ -145,7 +147,10 @@ public:
                 break; // Wait until both sides of the nearest-mark decision are known.
             double sourceMark = 0.0;
             float localSourcePeriod = inputPeriod_;
-            if (!nearestNonDecreasing(sourceTime, sourceMark, localSourcePeriod))
+            float sourcePeriodBefore = inputPeriod_;
+            float sourcePeriodAfter = inputPeriod_;
+            if (!nearestNonDecreasing(sourceTime, sourceMark, localSourcePeriod,
+                                      sourcePeriodBefore, sourcePeriodAfter))
                 break;
             const float maxStep = std::max(0.20f, synthesisPeriod_ * 0.15f);
             synthesisPeriod_ += std::clamp(targetPeriod - synthesisPeriod_, -maxStep, maxStep);
@@ -155,6 +160,8 @@ public:
             event.outputMarkSample = nextOutput_;
             event.sourcePeriodSamples = localSourcePeriod > 0.0f
                 ? localSourcePeriod : synthesisPeriod_;
+            event.sourcePeriodBeforeSamples = sourcePeriodBefore;
+            event.sourcePeriodAfterSamples = sourcePeriodAfter;
             event.synthesisPeriodSamples = synthesisPeriod_;
             event.pitchRatio = event.sourcePeriodSamples / synthesisPeriod_;
             event.sequence = sequence_++;
@@ -224,7 +231,8 @@ private:
         while (count_ > 2 && at(1) <= sourceTime) popFront();
     }
     bool nearestNonDecreasing(double sourceTime, double& selected,
-                              float& localPeriod) const noexcept {
+                              float& localPeriod, float& periodBefore,
+                              float& periodAfter) const noexcept {
         if (!count_ || !std::isfinite(sourceTime)) return false;
         const std::size_t minimumIndex = lastSelected_ == invalidPosition
             ? 0 : lowerBoundIndex(lastSelected_ - duplicateTolerance);
@@ -251,12 +259,16 @@ private:
         if (!found)
             return false;
         selected = at(bestIndex);
+        if (bestIndex > 0)
+            periodBefore = static_cast<float>(at(bestIndex) - at(bestIndex - 1));
+        if (bestIndex + 1 < count_)
+            periodAfter = static_cast<float>(at(bestIndex + 1) - at(bestIndex));
         if (bestIndex > 0 && bestIndex + 1 < count_)
-            localPeriod = static_cast<float>(0.5 * (at(bestIndex + 1) - at(bestIndex - 1)));
-        else if (bestIndex + 1 < count_)
-            localPeriod = static_cast<float>(at(bestIndex + 1) - at(bestIndex));
+            localPeriod = 0.5f * (periodBefore + periodAfter);
         else if (bestIndex > 0)
-            localPeriod = static_cast<float>(at(bestIndex) - at(bestIndex - 1));
+            localPeriod = periodBefore;
+        else if (bestIndex + 1 < count_)
+            localPeriod = periodAfter;
         return true;
     }
 
