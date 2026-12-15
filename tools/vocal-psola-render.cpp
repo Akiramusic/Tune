@@ -29,6 +29,14 @@ struct MarkSegment
     std::vector<double> marks;
 };
 
+bool parseScale(const std::string& value, int& scale)
+{
+    if (value == "major") { scale = 0; return true; }
+    if (value == "minor") { scale = 1; return true; }
+    if (value == "chromatic") { scale = 2; return true; }
+    return false;
+}
+
 struct PsolaRenderStats
 {
     std::size_t detectedVoicedFrames = 0;
@@ -50,6 +58,8 @@ bool collectPitchMarkSegments(const WavAudio& audio, int key, int scale,
                               float tracking, std::vector<MarkSegment>& segments,
                               PsolaMarkQualityStats& gateStats,
                               PsolaPitchMarkTrackerStats& trackerStats,
+                              std::size_t& detectedVoicedFrames,
+                              std::size_t& acceptedFrames,
                               std::string& error)
 {
     double analysisRate = 0.0;
@@ -101,7 +111,7 @@ bool collectPitchMarkSegments(const WavAudio& audio, int key, int scale,
             static_cast<double>(rawHostSample) - effectiveGroupDelay;
 
         if (pitch.voiced)
-            ++voicedFrameCount_;
+            ++detectedVoicedFrames;
 
         const auto marks = tracker.analyse(
             frame, frameSize, pitch.frequencyHz, frameEndHostSample, pitch.voiced);
@@ -115,7 +125,7 @@ bool collectPitchMarkSegments(const WavAudio& audio, int key, int scale,
             continue;
         }
 
-        ++acceptedFrameCount_;
+        ++acceptedFrames;
         tracker.commit(marks, frameEndHostSample);
 
         if (!hasActiveSegment)
@@ -695,7 +705,8 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    const std::size_t sourceSamples = audio.frames * static_cast<std::size_t>(audio.channels);
+    std::size_t detectedVoicedFrames = 0;
+    std::size_t acceptedFrames = 0;
     std::vector<float> rendered;
     PsolaRenderStats stats;
     std::vector<MarkSegment> segments;
@@ -705,14 +716,15 @@ int main(int argc, char** argv)
     // Mark analysis uses the mono analysis channel selected by the corpus
     // evaluator. Rendering preserves the original stereo samples and image.
     if (!collectPitchMarkSegments(audio, key, scale, tracking, segments,
-                                  gateStats, trackerStats, error))
+                                  gateStats, trackerStats, detectedVoicedFrames,
+                                  acceptedFrames, error))
     {
         std::cerr << "PSOLA analysis error: " << error << '\n';
         return 1;
     }
 
-    stats.detectedVoicedFrames = voicedFrameCount_;
-    stats.acceptedFrames = acceptedFrameCount_;
+    stats.detectedVoicedFrames = detectedVoicedFrames;
+    stats.acceptedFrames = acceptedFrames;
     stats.acceptedFrameRatio = stats.detectedVoicedFrames > 0
         ? static_cast<double>(stats.acceptedFrames)
             / static_cast<double>(stats.detectedVoicedFrames) : 0.0;
