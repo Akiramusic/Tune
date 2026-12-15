@@ -45,6 +45,7 @@ target_include_directories(SpiritTune PRIVATE ${signalsmith_stretch_SOURCE_DIR})
 target_sources(SpiritTune PRIVATE
     Source/PitchEngine.cpp
     Source/PitchMotion.h
+    Source/VocalTransientGuard.h
     Source/RealtimeTuner.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -72,6 +73,7 @@ if(BUILD_TESTING)
         Tests/PitchEngineTests.cpp
         Source/TransportTimeline.h
         Source/PitchMotion.h
+        Source/VocalTransientGuard.h
         Source/PitchEngine.cpp
     )
     target_compile_features(SpiritTune_PitchTests PRIVATE cxx_std_17)
