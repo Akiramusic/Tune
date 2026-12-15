@@ -11,11 +11,12 @@ namespace spirit
 // Invalid host tempo/position data is represented by NaN, never a fabricated
 // fallback tempo.
 inline constexpr double ppqBoundaryTolerance = 0.055;
+inline constexpr double ppqIdentityTolerance = 0.025;
 
 inline bool ppqPositionsMatch(double a, double b) noexcept
 {
     return std::isfinite(a) && std::isfinite(b)
-        && std::abs(a - b) <= ppqBoundaryTolerance;
+        && std::abs(a - b) <= ppqIdentityTolerance;
 }
 
 inline bool ppqRangeContains(double position, double start, double end) noexcept
