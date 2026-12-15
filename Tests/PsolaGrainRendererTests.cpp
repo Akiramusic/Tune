@@ -67,6 +67,7 @@ int main() {
         right[static_cast<std::size_t>(i)] = static_cast<float>(0.32 * std::cos(phase));
     }
     const float* inputPointers[2] { left.data(), right.data() };
+    const double firstSourceMark = 600.25;
 
     // A narrow periodic excitation models glottal pulses more faithfully than
     // a single sinusoid for testing cycle repetition and cycle skipping.
@@ -84,12 +85,13 @@ int main() {
 
     std::array<spirit::PsolaGrainEvent, 64> unityEvents {};
     std::size_t unityCount = 0;
-    const double firstSourceMark = 600.25;
     for (int mark = 0; mark < 22; ++mark) {
         auto& event = unityEvents[unityCount++];
         event.sourceMarkSample = firstSourceMark + static_cast<double>(mark) * inputPeriod;
         event.outputMarkSample = event.sourceMarkSample + static_cast<double>(latency);
         event.sourcePeriodSamples = static_cast<float>(inputPeriod);
+        event.sourcePeriodBeforeSamples = static_cast<float>(inputPeriod);
+        event.sourcePeriodAfterSamples = static_cast<float>(inputPeriod);
         event.synthesisPeriodSamples = static_cast<float>(inputPeriod);
         event.pitchRatio = 1.0f;
         event.sequence = static_cast<std::uint64_t>(mark);
@@ -145,6 +147,8 @@ int main() {
         const double nearestCycle = std::round((sourceTime - firstSourceMark) / inputPeriod);
         event.sourceMarkSample = firstSourceMark + nearestCycle * inputPeriod;
         event.sourcePeriodSamples = static_cast<float>(inputPeriod);
+        event.sourcePeriodBeforeSamples = static_cast<float>(inputPeriod);
+        event.sourcePeriodAfterSamples = static_cast<float>(inputPeriod);
         event.synthesisPeriodSamples = static_cast<float>(synthesisPeriod);
         event.pitchRatio = 2.0f;
         event.sequence = static_cast<std::uint64_t>(i);
@@ -186,6 +190,8 @@ int main() {
         const double nearestCycle = std::round((sourceTime - firstSourceMark) / inputPeriod);
         event.sourceMarkSample = firstSourceMark + nearestCycle * inputPeriod;
         event.sourcePeriodSamples = static_cast<float>(inputPeriod);
+        event.sourcePeriodBeforeSamples = static_cast<float>(inputPeriod);
+        event.sourcePeriodAfterSamples = static_cast<float>(inputPeriod);
         event.synthesisPeriodSamples = static_cast<float>(lowerSynthesisPeriod);
         event.pitchRatio = 0.5f;
         event.sequence = static_cast<std::uint64_t>(i);
