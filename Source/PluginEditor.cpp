@@ -396,6 +396,8 @@ void SpiritTuneAudioProcessorEditor::rebuildNoteSegments()
     double pitchSum = 0.0;
     double confidenceSum = 0.0;
     bool active = false;
+    spirit::PitchFrame previousVoicedFrame {};
+    bool hasPreviousVoicedFrame = false;
 
     const auto finishSegment = [this, &current, &pitchSum, &confidenceSum, &active]()
     {
@@ -421,20 +423,42 @@ void SpiritTuneAudioProcessorEditor::rebuildNoteSegments()
         if (!frame.voiced || frame.targetMidiNote < 0)
         {
             finishSegment();
+            hasPreviousVoicedFrame = false;
             continue;
         }
 
         const bool noteChanged = active && frame.targetMidiNote != current.targetMidiNote;
         const bool gapTooLarge = active && frame.samplePosition > current.endSample
                               && frame.samplePosition - current.endSample > maximumGap;
+        const bool canSplitAtMidpoint = noteChanged && hasPreviousVoicedFrame
+            && frame.samplePosition >= previousVoicedFrame.samplePosition;
+
+        // Adjacent notes share the exact midpoint between their analysis
+        // timestamps. The previous phrase ends there and the next begins there.
+        const auto boundarySample = canSplitAtMidpoint
+            ? spirit::midpointSample(previousVoicedFrame.samplePosition, frame.samplePosition)
+            : frame.samplePosition;
+        const double boundaryPpq = canSplitAtMidpoint
+            ? spirit::midpointPpq(previousVoicedFrame.ppqPosition, frame.ppqPosition)
+            : frame.ppqPosition;
+
         if (noteChanged || gapTooLarge)
+        {
+            if (canSplitAtMidpoint)
+            {
+                current.endSample = boundarySample;
+                current.endPpq = boundaryPpq;
+            }
             finishSegment();
+        }
 
         if (!active)
         {
-            current.startSample = frame.samplePosition;
+            current.startSample = noteChanged && canSplitAtMidpoint
+                ? boundarySample : frame.samplePosition;
             current.endSample = frame.samplePosition;
-            current.startPpq = frame.ppqPosition;
+            current.startPpq = noteChanged && canSplitAtMidpoint
+                ? boundaryPpq : frame.ppqPosition;
             current.endPpq = frame.ppqPosition;
             current.targetMidiNote = frame.targetMidiNote;
             active = true;
@@ -446,6 +470,8 @@ void SpiritTuneAudioProcessorEditor::rebuildNoteSegments()
             ++current.frameCount;
         pitchSum += frame.midiNote;
         confidenceSum += frame.confidence;
+        previousVoicedFrame = frame;
+        hasPreviousVoicedFrame = true;
     }
     finishSegment();
 }
