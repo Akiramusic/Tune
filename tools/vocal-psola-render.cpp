@@ -710,8 +710,8 @@ int main(int argc, char** argv)
     std::vector<float> rendered;
     PsolaRenderStats stats;
     std::vector<MarkSegment> segments;
-    PsolaMarkQualityStats gateStats;
-    PsolaPitchMarkTrackerStats trackerStats;
+    spirit::PsolaMarkQualityStats gateStats;
+    spirit::PsolaPitchMarkTrackerStats trackerStats;
 
     // Mark analysis uses the mono analysis channel selected by the corpus
     // evaluator. Rendering preserves the original stereo samples and image.
