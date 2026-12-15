@@ -233,6 +233,44 @@ int main()
     ok &= check(sineMarks.periodJitterRmsSamples < 0.10f
                     && sineMarks.maximumPeriodDeviationSamples < 0.20f,
                 "clean-tone pitch marks have low cycle-to-cycle jitter");
+    ok &= check(sineMarks.slopePolarity == 1,
+                "pitch-mark analyzer reports the selected positive-slope phase");
+
+    // Overlapping 1024-sample windows shifted by 256 samples must return to
+    // the same global cycle lattice. This catches a half-cycle polarity flip.
+    float maximumOverlappedPhaseError = 0.0f;
+    for (std::size_t frameStart = 0; frameStart <= 2048; frameStart += 256)
+    {
+        const auto frameMarks = spirit::PitchMarkAnalyzer::analyse(
+            markTone.data() + frameStart, 1024, markRate, 220.0f,
+            sineMarks.slopePolarity);
+        ok &= check(frameMarks.valid && frameMarks.count >= 6,
+                    "overlapping pitch-mark frame contains a stable mark sequence");
+        for (std::size_t markIndex = 0; markIndex < frameMarks.count; ++markIndex)
+        {
+            const double globalPosition = static_cast<double>(frameStart)
+                                        + frameMarks.positions[markIndex];
+            const double relative = globalPosition - sineMarks.positions[0];
+            const double nearestCycle = std::round(relative / sineMarks.averagePeriodSamples);
+            const double phaseError = std::abs(
+                relative - nearestCycle * sineMarks.averagePeriodSamples);
+            maximumOverlappedPhaseError = std::max(
+                maximumOverlappedPhaseError, static_cast<float>(phaseError));
+        }
+    }
+    ok &= check(maximumOverlappedPhaseError < 0.12f,
+                "overlapping frames preserve one consistent pitch-mark phase");
+
+    std::array<float, 1024> invertedTone {};
+    for (std::size_t i = 0; i < invertedTone.size(); ++i)
+        invertedTone[i] = -0.4f * std::sin(
+            2.0 * pi * 220.0 * static_cast<double>(i) / markRate);
+    const auto negativeSlopeMarks = spirit::PitchMarkAnalyzer::analyse(
+        invertedTone.data(), invertedTone.size(), markRate, 220.0f, -1);
+    ok &= check(negativeSlopeMarks.valid && negativeSlopeMarks.slopePolarity == -1
+                    && std::abs(negativeSlopeMarks.averagePeriodSamples
+                                - sineMarks.averagePeriodSamples) < 0.1f,
+                "explicit negative-slope marks retain the same cycle period");
 
     std::array<float, 1024> harmonicVoice {};
     for (std::size_t i = 0; i < harmonicVoice.size(); ++i)
