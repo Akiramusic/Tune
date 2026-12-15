@@ -1,5 +1,6 @@
 #include "../Source/PitchEngine.h"
 #include "../Source/PitchMarkAnalyzer.h"
+#include "../Source/PsolaWindow.h"
 #include "signalsmith-stretch.h"
 
 #include <algorithm>
@@ -186,6 +187,39 @@ bool check(bool condition, const char* message)
 int main()
 {
     bool ok = true;
+    // Complementary PSOLA grain windows must form a partition of unity
+    // across the complete boundary, including clamped out-of-range positions.
+    float minimumOutgoing = 1.0f;
+    float maximumIncoming = 0.0f;
+    for (int step = -10; step <= 110; ++step)
+    {
+        const float progress = static_cast<float>(step) / 100.0f;
+        const auto weights = spirit::psolaComplementaryHann(progress);
+        ok &= check(std::abs((weights.outgoing + weights.incoming) - 1.0f) < 1.0e-6f,
+                    "PSOLA complementary windows sum to unity");
+        ok &= check(weights.outgoing >= 0.0f && weights.outgoing <= 1.0f
+                        && weights.incoming >= 0.0f && weights.incoming <= 1.0f,
+                    "PSOLA complementary window weights remain bounded");
+        minimumOutgoing = std::min(minimumOutgoing, weights.outgoing);
+        maximumIncoming = std::max(maximumIncoming, weights.incoming);
+    }
+    const auto windowStart = spirit::psolaComplementaryHann(0.0f);
+    const auto windowMiddle = spirit::psolaComplementaryHann(0.5f);
+    const auto windowEnd = spirit::psolaComplementaryHann(1.0f);
+    ok &= check(windowStart.outgoing == 1.0f && windowStart.incoming == 0.0f,
+                "PSOLA crossfade starts with the outgoing grain");
+    ok &= check(std::abs(windowMiddle.outgoing - 0.5f) < 1.0e-6f
+                    && std::abs(windowMiddle.incoming - 0.5f) < 1.0e-6f,
+                "PSOLA crossfade is balanced at its centre");
+    ok &= check(windowEnd.outgoing == 0.0f && windowEnd.incoming == 1.0f,
+                "PSOLA crossfade ends with the incoming grain");
+    ok &= check(std::isfinite(minimumOutgoing) && std::isfinite(maximumIncoming),
+                "PSOLA window sweep remains finite");
+    const auto invalidWindow = spirit::psolaComplementaryHann(
+        std::numeric_limits<float>::quiet_NaN());
+    ok &= check(invalidWindow.outgoing == 1.0f && invalidWindow.incoming == 0.0f,
+                "non-finite PSOLA crossfade position falls back to outgoing grain");
+
     // PSOLA foundation: pitch marks should retain a consistent phase across
     // a clean tone, a harmonic-rich voice, and a moderate portamento.
     constexpr double markRate = 24000.0;
