@@ -3,6 +3,7 @@
 #include "../Source/VocalTransientGuard.h"
 #include "../Source/TransportTimeline.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -229,6 +230,22 @@ int main()
     ok &= check(settledVowelProtection < 0.01f,
                 "settled 440 Hz vowel does not remain classified as a transient");
 
+    constexpr std::array<float, 5> sustainedVowelFrequencies { 110.0f, 220.0f, 440.0f,
+                                                                880.0f, 1200.0f };
+    for (const float frequency : sustainedVowelFrequencies)
+    {
+        transientGuard.reset();
+        float steadyProtection = 0.0f;
+        for (int i = 0; i < static_cast<int>(transientTestRate * 0.15); ++i)
+        {
+            const float sample = 0.2f * std::sin(
+                2.0 * pi * frequency * static_cast<double>(i) / transientTestRate);
+            steadyProtection = transientGuard.process(sample);
+        }
+        ok &= check(steadyProtection < 0.06f,
+                    "sustained vowel fundamentals across the configured vocal range are not held");
+    }
+
     transientGuard.reset();
     float fricativeProtection = 0.0f;
     for (int i = 0; i < static_cast<int>(transientTestRate * 0.12); ++i)
@@ -242,6 +259,7 @@ int main()
 
     transientGuard.reset();
     float plosivePeak = 0.0f;
+    float plosiveTailProtection = 0.0f;
     const int burstStart = static_cast<int>(transientTestRate * 0.03);
     const int burstLength = static_cast<int>(transientTestRate * 0.003);
     for (int i = 0; i < static_cast<int>(transientTestRate * 0.10); ++i)
@@ -252,10 +270,14 @@ int main()
             const double burstTime = static_cast<double>(i - burstStart) / transientTestRate;
             sample = 0.8f * std::sin(2.0 * pi * 5000.0 * burstTime);
         }
-        plosivePeak = std::max(plosivePeak, transientGuard.process(sample));
+        const float protection = transientGuard.process(sample);
+        plosivePeak = std::max(plosivePeak, protection);
+        plosiveTailProtection = protection;
     }
     ok &= check(plosivePeak > 0.90f,
                 "short broadband/high-frequency vocal burst is detected");
+    ok &= check(plosiveTailProtection < 0.01f,
+                "transient protection releases after the burst has passed");
 
     // The guard's attack/release is defined in milliseconds, so equivalent
     // short bursts at different host rates should produce similar protection.
