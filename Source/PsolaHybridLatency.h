@@ -127,10 +127,9 @@ public:
         // been populated by this timeline. No ring clear is needed on reset.
     }
 
-    bool processSample(float signalsmithLeft, float signalsmithRight,
-                       float psolaLeft, float psolaRight,
-                       PsolaHybridTransition& transition,
-                       PsolaHybridAlignedOutput& output) noexcept {
+    bool processAlignedSample(float signalsmithLeft, float signalsmithRight,
+                              float psolaLeft, float psolaRight,
+                              PsolaHybridAlignedSamples& aligned) noexcept {
         if (!prepared_)
             return false;
 
@@ -140,24 +139,30 @@ public:
         slot.psolaLeft = sanitize(psolaLeft);
         slot.psolaRight = channelCount_ > 1 ? sanitize(psolaRight) : 0.0f;
 
-        const bool signalsmithReady =
-            samplesSinceReset_ >= plan_.signalsmithCompensationSamples;
-        const bool psolaReady =
-            samplesSinceReset_ >= plan_.psolaCompensationSamples;
-
-        const auto delayed = readDelayed();
+        aligned = readDelayed();
         if (samplesSinceReset_ < static_cast<std::uint32_t>(ringCapacity))
             ++samplesSinceReset_;
         ++stats_.processedSamples;
         writePosition_ = (writePosition_ + 1u) % ringCapacity;
+        return true;
+    }
+
+    bool processSample(float signalsmithLeft, float signalsmithRight,
+                       float psolaLeft, float psolaRight,
+                       PsolaHybridTransition& transition,
+                       PsolaHybridAlignedOutput& output) noexcept {
+        PsolaHybridAlignedSamples aligned;
+        if (!processAlignedSample(signalsmithLeft, signalsmithRight,
+                                  psolaLeft, psolaRight, aligned))
+            return false;
 
         output.weights = transition.advanceSample();
-        output.bothPathsPrimed = signalsmithReady && psolaReady;
+        output.bothPathsPrimed = aligned.signalsmithPrimed && aligned.psolaPrimed;
         output.left = PsolaHybridTransition::mixSample(
-            delayed.signalsmithLeft, delayed.psolaLeft, output.weights);
+            aligned.signalsmithLeft, aligned.psolaLeft, output.weights);
         output.right = channelCount_ > 1
             ? PsolaHybridTransition::mixSample(
-                delayed.signalsmithRight, delayed.psolaRight, output.weights)
+                aligned.signalsmithRight, aligned.psolaRight, output.weights)
             : 0.0f;
         return true;
     }
