@@ -140,6 +140,8 @@ if(BUILD_TESTING)
         Source/PitchEngine.cpp
     )
     target_compile_features(SpiritTune_PsolaVocalRenderer PRIVATE cxx_std_17)
+    add_test(NAME SpiritTune_PsolaVocalRenderSelfTest
+             COMMAND SpiritTune_PsolaVocalRenderer --self-test)
 
     add_executable(SpiritTune_VocalCorpusRenderer
         tools/vocal-corpus-render.cpp
