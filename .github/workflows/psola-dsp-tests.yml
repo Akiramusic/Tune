@@ -57,6 +57,8 @@ jobs:
             Tests/PitchShiftQualityTests.cpp
             Tests/VocalCorpusEvaluationTests.cpp
             tools/vocal-corpus-eval.cpp
+            Tests/VocalCorpusRenderTests.cpp
+            tools/vocal-corpus-render.cpp
           )
 
           for source in "${sources[@]}"; do
@@ -65,10 +67,14 @@ jobs:
             extra_flags=()
             if [[ "${source}" == "Tests/PitchEngineTests.cpp" \
                   || "${source}" == "Tests/VocalCorpusEvaluationTests.cpp" \
-                  || "${source}" == "tools/vocal-corpus-eval.cpp" ]]; then
+                  || "${source}" == "tools/vocal-corpus-eval.cpp" \
+                  || "${source}" == "Tests/VocalCorpusRenderTests.cpp" \
+                  || "${source}" == "tools/vocal-corpus-render.cpp" ]]; then
               extra_sources+=(Source/PitchEngine.cpp)
-            elif [[ "${source}" == "Tests/PitchShiftQualityTests.cpp" ]]; then
-              extra_sources+=(Source/PitchEngine.cpp)
+            fi
+            if [[ "${source}" == "Tests/PitchShiftQualityTests.cpp" \
+                  || "${source}" == "Tests/VocalCorpusRenderTests.cpp" \
+                  || "${source}" == "tools/vocal-corpus-render.cpp" ]]; then
               extra_flags+=(-isystem dependencies/signalsmith-stretch
                             -isystem dependencies/signalsmith-linear/include)
             fi
@@ -86,10 +92,13 @@ jobs:
           set -euo pipefail
           for executable in build/psola-tests/*; do
             echo "::group::Run $(basename "${executable}")"
-            if [[ "$(basename "${executable}")" == "vocal-corpus-eval" ]]; then
-              ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}" --help
-            else
-              ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}"
-            fi
+            case "$(basename "${executable}")" in
+              vocal-corpus-eval|vocal-corpus-render)
+                ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}" --help
+                ;;
+              *)
+                ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}"
+                ;;
+            esac
             echo "::endgroup::"
           done
