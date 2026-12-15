@@ -128,6 +128,12 @@ if(BUILD_TESTING)
     add_test(NAME SpiritTune_VocalCorpusEvaluatorTests
              COMMAND SpiritTune_VocalCorpusEvaluatorTests)
 
+    add_executable(SpiritTune_PsolaVocalDiagnostic
+        tools/vocal-psola-diagnostic.cpp
+        Source/PitchEngine.cpp
+    )
+    target_compile_features(SpiritTune_PsolaVocalDiagnostic PRIVATE cxx_std_17)
+
     add_executable(SpiritTune_VocalCorpusRenderer
         tools/vocal-corpus-render.cpp
         Source/PitchEngine.cpp
