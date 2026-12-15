@@ -162,6 +162,30 @@ int main() {
     ok &= check(waveformTransition.prepare(
                     transitionRate, 4, 2, 20.0f, 10.0f),
                 "prepares waveform-level transition fixture");
+    spirit::PsolaHybridAlignedMixer waveformMixer;
+    ok &= check(waveformMixer.prepare(shortPlan, 1),
+                "prepares mono mixer for waveform-level transition testing");
+
+    // Prime the faster-branch delay history before requesting an entry. A
+    // production controller must not begin a fade while either aligned path
+    // still outputs its warm-up zeros.
+    spirit::PsolaHybridAlignedSamples primingSamples;
+    for (std::uint32_t sample = 0; sample < 10u; ++sample)
+    {
+        const double signalsmithPhase = 2.0 * 3.14159265358979323846
+            * transitionFrequency * (static_cast<double>(sample) - 100.0)
+            / transitionRate;
+        const double psolaPhase = 2.0 * 3.14159265358979323846
+            * transitionFrequency * (static_cast<double>(sample) - 90.0)
+            / transitionRate;
+        ok &= check(waveformMixer.processAlignedSample(
+                        static_cast<float>(transitionAmplitude * std::sin(signalsmithPhase)),
+                        0.0f,
+                        static_cast<float>(transitionAmplitude * std::sin(psolaPhase)),
+                        0.0f, primingSamples),
+                    "primes latency compensation before the crossfade is armed");
+    }
+
     const auto waveformQuality = goodQuality();
     for (int i = 0; i < 4; ++i)
         ok &= check(waveformTransition.observe(
@@ -169,10 +193,6 @@ int main() {
                     "arms PSOLA only after four validated voiced frames");
     ok &= check(waveformTransition.targetBlendAmount() == 1.0f,
                 "waveform fixture requests PSOLA after the quality dwell");
-
-    spirit::PsolaHybridAlignedMixer waveformMixer;
-    ok &= check(waveformMixer.prepare(shortPlan, 1),
-                "prepares mono mixer for waveform-level transition testing");
 
     auto weakWaveformQuality = waveformQuality;
     weakWaveformQuality.accepted = false;
@@ -186,7 +206,7 @@ int main() {
     bool exitCompleted = false;
     bool exitWasRequested = false;
 
-    for (std::uint32_t sample = 0; sample < 4000u; ++sample)
+    for (std::uint32_t sample = 10u; sample < 4000u; ++sample)
     {
         if (sample == 2500u)
         {
