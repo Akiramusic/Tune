@@ -112,6 +112,19 @@ int main()
     ok &= check(!spirit::ppqPositionsMatch(2.000, 2.056),
                 "PPQ boundary identity rejects unrelated notes");
 
+    ok &= check(spirit::phraseEditRangeContains(true, 6.0, 500, 4.0, 8.0, 100, 200),
+                "PPQ-anchored phrase follows musical position, not stale samples");
+    ok &= check(!spirit::phraseEditRangeContains(true,
+                    std::numeric_limits<double>::quiet_NaN(), 150, 4.0, 8.0, 100, 200),
+                "PPQ-anchored phrase stays inactive when host musical time is unavailable");
+    ok &= check(!spirit::phraseEditRangeContains(true, 9.0, 150, 4.0, 8.0, 100, 200),
+                "PPQ-anchored phrase ignores an in-range stale sample position");
+    ok &= check(spirit::phraseEditRangeContains(false,
+                    std::numeric_limits<double>::quiet_NaN(), 150, 4.0, 8.0, 100, 200),
+                "legacy sample-anchored phrase remains usable without host PPQ");
+    ok &= check(!spirit::phraseEditRangeContains(false, 6.0, 201, 4.0, 8.0, 100, 200),
+                "legacy sample-anchored phrase respects its sample end");
+
     if (!ok)
         return 1;
 
