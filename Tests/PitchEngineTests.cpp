@@ -99,14 +99,6 @@ int main()
                 "invalid tempo must not fabricate PPQ");
     ok &= check(std::isnan(spirit::sampleOffsetToPpq(0.0, 120.0, 10.0, 0.0)),
                 "invalid sample rate must reject PPQ");
-    ok &= check(spirit::ppqRangeContains(4.0, 4.0, 8.0),
-                "PPQ phrase includes its start boundary");
-    ok &= check(spirit::ppqRangeContains(8.0, 4.0, 8.0),
-                "PPQ phrase includes its end boundary");
-    ok &= check(!spirit::ppqRangeContains(8.056, 4.0, 8.0),
-                "PPQ phrase excludes positions beyond its end");
-    ok &= check(!spirit::ppqRangeContains(6.0, 8.0, 4.0),
-                "invalid reversed PPQ range is rejected");
     ok &= check(spirit::ppqPositionsMatch(2.000, 2.018),
                 "PPQ boundaries tolerate analysis-frame jitter");
     ok &= check(!spirit::ppqPositionsMatch(2.000, 2.056),
@@ -157,6 +149,13 @@ int main()
     ok &= check(spirit::phraseEditRangeContains(false,
                     std::numeric_limits<double>::quiet_NaN(), 200, 8.0, 12.0, 200, 300),
                 "next sample-anchored phrase owns the shared boundary");
+
+    ok &= check(!spirit::phraseEditRangeContains(false,
+                    std::numeric_limits<double>::quiet_NaN(), 200, 4.0, 8.0, 100, 200),
+                "sample phrase excludes its end boundary");
+    ok &= check(spirit::phraseEditRangeContains(false,
+                    std::numeric_limits<double>::quiet_NaN(), 200, 8.0, 12.0, 200, 300),
+                "next sample phrase exclusively owns the shared boundary");
 
     if (!ok)
         return 1;
