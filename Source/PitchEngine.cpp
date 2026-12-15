@@ -147,6 +147,31 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
     return result;
 }
 
+
+float PitchEngine::stabilizeTargetNote(float activeTargetNote, int candidateTargetNote,
+                                       float measuredMidiNote, float hysteresisSemitones) noexcept
+{
+    if (candidateTargetNote < 0 || candidateTargetNote > 127
+        || !std::isfinite(measuredMidiNote))
+        return -1.0f;
+
+    if (!std::isfinite(activeTargetNote) || activeTargetNote < 0.0f)
+        return static_cast<float>(candidateTargetNote);
+
+    hysteresisSemitones = std::clamp(hysteresisSemitones, 0.0f, 0.49f);
+    const float candidate = static_cast<float>(candidateTargetNote);
+    if (std::abs(candidate - activeTargetNote) < 0.35f)
+        return activeTargetNote;
+
+    const float boundary = 0.5f * (candidate + activeTargetNote);
+    const bool movingUp = candidate > activeTargetNote;
+    const bool crossedBoundary = movingUp
+        ? measuredMidiNote > boundary + hysteresisSemitones
+        : measuredMidiNote < boundary - hysteresisSemitones;
+
+    return crossedBoundary ? candidate : activeTargetNote;
+}
+
 int PitchEngine::frequencyToMidi(float frequencyHz) noexcept
 {
     if (!(frequencyHz > 0.0f) || !std::isfinite(frequencyHz))
