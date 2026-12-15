@@ -61,7 +61,15 @@ void RealtimeTuner::prepare(double sampleRate, int /*maximumBlockSize*/, int cha
     shifterInput.setSize(channelCount, processingChunkSize, false, true, true);
     shifterOutput.setSize(channelCount, processingChunkSize, false, true, true);
 
-    shifter.configure(channelCount, 2048, 256, true);
+    // Keep the analysis window/update cadence roughly constant in time
+    // instead of shrinking them in milliseconds at high host rates. A fixed
+    // 2048/256-sample setup loses pitch precision at 96–192 kHz.
+    const int shifterTimeScale = std::clamp(
+        static_cast<int>(std::ceil(sampleRateHz / 48000.0)), 1, 8);
+    shifter.configure(channelCount,
+                      2048 * shifterTimeScale,
+                      processingChunkSize * shifterTimeScale,
+                      true);
     reset();
 }
 
