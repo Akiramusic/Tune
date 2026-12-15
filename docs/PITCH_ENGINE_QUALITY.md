@@ -1,0 +1,56 @@
+# SPIRIT TUNE pitch engine: quality gates and hybrid roadmap
+
+## Current realtime path
+
+The active correction path remains:
+
+1. YIN-based monophonic F0 analysis.
+2. Scale/note selection, Flex Tune, vibrato preservation and portamento-aware control.
+3. Confidence and transient protection.
+4. Signalsmith Stretch pitch shifting with formant compensation.
+5. Host latency reporting through the shifter's input and output latency.
+
+The current spectral shifter is retained as the production path. A pitch-synchronous engine is a separate research track; it must not replace the active engine until it passes the same quality and host-validation gates.
+
+## Signalsmith timbre mapping
+
+SPIRIT TUNE now supplies an 8 kHz tonality limit normalized by the host sample rate to `setTransposeSemitones`. Signalsmith's map applies the requested ratio below its balanced limit and a bounded frequency offset above it. This reduces how much the highest partials move compared with a uniform ratio shift.
+
+This is a high-frequency timbre aid, not a substitute for a vocal formant model. Formant compensation remains enabled independently and uses the current F0 estimate as its base frequency.
+
+## Automated spectral-shifter baseline
+
+`SpiritTune_ShifterQualityTests` exercises the actual Signalsmith dependency in an offline test harness. It reports:
+
+- Pitch error in cents for a +5 semitone correction at 44.1, 48, 96 and 192 kHz.
+- Reported input-plus-output latency for each sample rate.
+- Zero-shift transparency in pitch and a downward correction check.
+- High-frequency mapping above the 8 kHz tonality threshold.
+- A synthetic harmonic vowel comparison with formant compensation on and off, reporting F1/F2 band-energy ratios.
+
+The formant ratio is currently diagnostic rather than a hard pass/fail threshold. Synthetic harmonic vowels are not a replacement for a labelled real-vocal corpus, and the threshold must be calibrated before it becomes a regression gate.
+
+## PSOLA / hybrid engine research
+
+TD-PSOLA is based on pitch-synchronous analysis and synthesis marks, windowed waveform grains and overlap-add. It can preserve the vocal spectral envelope more directly than a general polyphonic spectral shifter, but it makes mark accuracy, voiced/unvoiced transitions, grain boundaries and latency critical.
+
+The original PSOLA family is described by Moulines and Charpentier, *Pitch-synchronous waveform processing techniques for text-to-speech synthesis using diphones*, Speech Communication 9 (1990), 453–467, DOI: 10.1016/0167-6393(90)90021-Z.
+
+Recent implementation references reviewed for this project:
+
+- Signalsmith Stretch documentation: https://github.com/Signalsmith-Audio/signalsmith-stretch
+- Geraint Luff / Signalsmith Audio, ADC22 talk *Four Ways To Write A Pitch-Shifter*: https://adc22.sched.com/event/19wef/four-ways-to-write-a-pitch-shifter
+- Skatotune's public 2026 design and evaluation notes: https://github.com/sdunifon/skatotune
+
+Skatotune's README and October 2026 status report describe a separate Classic engine and a causal/lookahead PSOLA engine, with tests for latency, tuning, note onsets and real-vocal tracking. Its published figures are the project's own measurements, not independently reproduced by SPIRIT TUNE. No Skatotune source code has been copied into this repository.
+
+### Required gates before PSOLA can become an active engine
+
+1. Stable pitch-mark tracking through harmonic-rich voices, creaky voice, breathiness and rapid portamento.
+2. Correct source-to-synthesis mark selection, fractional-sample interpolation and complementary grain windows.
+3. Bounded latency that is reported correctly to JUCE hosts.
+4. No allocation, locks or unbounded work in the audio callback.
+5. Unity-transparency, F0 error, octave-error, formant-envelope, onset transient, vibrato-retention and CPU tests.
+6. Listening tests with real vocal recordings from low, mid and high registers.
+
+Until those gates pass, Signalsmith remains the default shifter. The goal is to compare engines objectively, not to switch to PSOLA merely because it is specialized for monophonic voice.
