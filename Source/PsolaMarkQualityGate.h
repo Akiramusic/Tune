@@ -189,6 +189,8 @@ public:
         for (std::size_t i = 0; i < analysis.count; ++i) {
             const float position = analysis.positions[i];
             if (!std::isfinite(position) || position < 0.0f
+                || (frameLengthAnalysisSamples_ != 0
+                    && position > static_cast<float>(frameLengthAnalysisSamples_ - 1))
                 || (i > 0 && position <= analysis.positions[i - 1])) {
                 result.rejection = PsolaMarkRejectReason::invalidFrame;
                 ++stats_.invalidFrames;
