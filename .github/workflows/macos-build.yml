@@ -36,18 +36,18 @@ jobs:
           set -euo pipefail
           mkdir -p dist
 
-          VST3_PATH="$(find build -type d -name '*.vst3' -print -quit)"
-          AU_PATH="$(find build -type d -name '*.component' -print -quit)"
+          VST3_PATH="$(find build -type d -name '*.vst3' -print | sed -n '1p')"
+          AU_PATH="$(find build -type d -name '*.component' -print | sed -n '1p')"
 
           if [[ -z "$VST3_PATH" ]]; then
             echo "VST3 bundle was not produced by the build."
-            find build -maxdepth 7 -type d -print | sort
+            find build -type d -print | sort
             exit 1
           fi
 
           if [[ -z "$AU_PATH" ]]; then
             echo "Audio Unit bundle was not produced by the build."
-            find build -maxdepth 7 -type d -print | sort
+            find build -type d -print | sort
             exit 1
           fi
 
@@ -64,10 +64,10 @@ jobs:
             echo "AU bundle: ${AU_PATH}"
             echo
             echo "VST3 executable architectures:"
-            find "$VST3_PATH/Contents/MacOS" -type f -maxdepth 1 -exec file {} \;
+            find "$VST3_PATH/Contents/MacOS" -type f -exec file {} \;
             echo
             echo "AU executable architectures:"
-            find "$AU_PATH/Contents/MacOS" -type f -maxdepth 1 -exec file {} \;
+            find "$AU_PATH/Contents/MacOS" -type f -exec file {} \;
           } > dist/BUILD-MANIFEST.txt
 
           ls -lh dist
