@@ -134,7 +134,9 @@ int main(int argc, char** argv)
     report << "time_s,voiced,f0_hz,yin_confidence,mark_count,mark_correlation,"
               "mean_period_analysis_samples,quality_accepted,motion,rejection,"
               "quality_confidence,period_jitter_ratio,cycle_step_ratio,"
-              "period_excursion_ratio,detector_disagreement_cents\n";
+              "period_excursion_ratio,detector_disagreement_cents,"
+              "overlap_candidates,overlap_match_ratio,overlap_rms_phase_error_ratio,"
+              "overlap_peak_phase_error_ratio\n";
     report << std::fixed << std::setprecision(6);
 
     std::size_t frameCount = 0;
@@ -180,7 +182,11 @@ int main(int argc, char** argv)
                << quality.confidence << ',' << quality.residualJitterRatio << ','
                << quality.maximumCycleStepRatio << ','
                << quality.periodExcursionRatio << ','
-               << quality.detectorDisagreementCents << '\n';
+               << quality.detectorDisagreementCents << ','
+               << quality.overlapCandidateCount << ','
+               << quality.overlapMatchRatio << ','
+               << quality.overlapRmsPhaseErrorRatio << ','
+               << quality.overlapPeakPhaseErrorRatio << '\n';
         ++frameCount;
     }
 
