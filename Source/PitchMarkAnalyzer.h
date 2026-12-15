@@ -116,7 +116,7 @@ public:
             if (searchEnd < lagMinimum)
                 break;
 
-            std::array<float, maximumSearchLag + 1> correlations {};
+            std::array<float, maximumLagSamples + 1> correlations {};
             correlations.fill(-1.0f);
             float bestCorrelation = -1.0f;
             int bestLag = -1;
@@ -233,7 +233,7 @@ private:
     static constexpr float minimumCorrelationEnergy = 1.0e-12;
     static constexpr int minimumTemplateLength = 8;
     static constexpr int maximumTemplateLength = 400;
-    static constexpr int maximumSearchLag = 128;
-    static constexpr int maximumSearchLagPlaceholder = 128;
+    static constexpr int maximumLagSamples = 640;
+    
 };
 }
