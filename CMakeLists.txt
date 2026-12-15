@@ -58,6 +58,7 @@ target_sources(SpiritTune PRIVATE
     Source/PsolaMarkQualityGate.h
     Source/PsolaHybridTransition.h
     Source/PsolaHybridLatency.h
+    Source/PsolaHybridPhaseProbe.h
     Source/RealtimeTuner.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -150,6 +151,18 @@ if(BUILD_TESTING)
     )
     target_compile_features(SpiritTune_PsolaHybridLatencyTests PRIVATE cxx_std_17)
     add_test(NAME SpiritTune_PsolaHybridLatencyTests COMMAND SpiritTune_PsolaHybridLatencyTests)
+
+    add_executable(SpiritTune_PsolaHybridPhaseProbeTests
+        Tests/PsolaHybridPhaseProbeTests.cpp
+        Source/PsolaHybridPhaseProbe.h
+        Source/PsolaHybridLatency.h
+        Source/PsolaHybridTransition.h
+        Source/PsolaGrainScheduler.h
+        Source/PsolaMarkQualityGate.h
+        Source/PitchMarkAnalyzer.h
+    )
+    target_compile_features(SpiritTune_PsolaHybridPhaseProbeTests PRIVATE cxx_std_17)
+    add_test(NAME SpiritTune_PsolaHybridPhaseProbeTests COMMAND SpiritTune_PsolaHybridPhaseProbeTests)
 
     add_executable(SpiritTune_PsolaMarkAdapterTests
         Tests/PsolaPitchMarkAdapterTests.cpp
