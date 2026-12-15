@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "PitchEngine.h"
+#include "PitchMotion.h"
 #include "signalsmith-stretch.h"
 
 #include <array>
@@ -113,6 +114,10 @@ private:
     float targetCorrection = 0.0f;
     float smoothedCorrection = 0.0f;
     float smoothedFormantSemitones = 0.0f;
+    float smoothedHumanizeMs = 0.0f;
+    float portamentoProtectionTarget = 0.0f;
+    float smoothedPortamentoProtection = 0.0f;
+    PitchMotionTracker pitchMotionTracker;
     float activeTargetNote = -1.0f;
     float pitchCentreMidi = -1.0f;
     // Previous accepted raw F0, used only to disambiguate near-equal octave candidates.
