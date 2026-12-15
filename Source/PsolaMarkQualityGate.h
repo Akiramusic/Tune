@@ -328,10 +328,10 @@ private:
     static constexpr double maximumAllowedPeriodSpread = 0.25;
     static constexpr double maximumResidualJitter = 0.18;
     static constexpr double maximumDetectorDisagreementCents = 100.0;
-    static constexpr double minimumAcceptedConfidence = 0.04;
+    static constexpr double minimumAcceptedConfidence = 0.08;
     static constexpr double motionStepDeadband = 0.0025;
     static constexpr double minimumVibratoExcursion = 0.015;
-    static constexpr double maximumVibratoNetTrend = 0.02;
+    static constexpr double maximumVibratoNetTrend = 0.08;
     static constexpr double minimumPortamentoTrend = 0.015;
     static constexpr double minimumTrendConsistency = 0.75;
     static constexpr double complexMotionExcursion = 0.04;
