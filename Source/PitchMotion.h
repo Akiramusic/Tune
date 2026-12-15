@@ -174,6 +174,8 @@ private:
 };
 }
 
+namespace spirit
+{
 inline float vocalVoicingCorrectionWeight(float confidence, float tracking,
                                           bool voiced) noexcept
 {
@@ -193,3 +195,5 @@ inline float vocalVoicingCorrectionWeight(float confidence, float tracking,
         0.0f, 1.0f);
     return position * position * (3.0f - 2.0f * position);
 }
+
+} // namespace spirit
