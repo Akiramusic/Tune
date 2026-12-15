@@ -1,6 +1,7 @@
 #include "../Source/PitchEngine.h"
 #include "../Source/PitchMarkAnalyzer.h"
 #include "../Source/PsolaWindow.h"
+#include "../Source/SignalsmithConfiguration.h"
 #include "signalsmith-stretch.h"
 
 #include <algorithm>
@@ -31,12 +32,9 @@ RenderedAudio render(const std::vector<float>& input, double sampleRate,
         return {};
 
     signalsmith::stretch::SignalsmithStretch<float> shifter(0x535049524954ULL);
-    // Keep the shifter's analysis window and update interval approximately
-    // constant in milliseconds as the host sample rate changes. A fixed 2048
-    // sample window shrinks to ~10.7 ms at 192 kHz and loses pitch precision.
-    const int timeScale = std::clamp(
-        static_cast<int>(std::ceil(sampleRate / 48000.0)), 1, 8);
-    shifter.configure(1, 2048 * timeScale, blockSize * timeScale, true);
+    const auto shifterConfig = spirit::makeSignalsmithConfiguration(sampleRate);
+    shifter.configure(1, shifterConfig.windowSamples,
+                      shifterConfig.intervalSamples, true);
     shifter.setTransposeSemitones(
         transposeSemitones,
         tonalityLimitHz > 0.0f ? tonalityLimitHz / static_cast<float>(sampleRate) : 0.0f);
@@ -192,6 +190,23 @@ bool check(bool condition, const char* message)
 int main()
 {
     bool ok = true;
+    const std::array<double, 7> configurationRates {
+        8000.0, 44100.0, 48000.0, 88200.0, 96000.0, 192000.0, 384000.0
+    };
+    const std::array<int, 7> expectedScales { 1, 1, 1, 2, 2, 4, 8 };
+    for (std::size_t i = 0; i < configurationRates.size(); ++i)
+    {
+        const auto config = spirit::makeSignalsmithConfiguration(configurationRates[i]);
+        ok &= check(config.timeScale == expectedScales[i],
+                    "Signalsmith time scale follows the configured host sample rate");
+        ok &= check(config.windowSamples == 2048 * expectedScales[i]
+                        && config.intervalSamples == 256 * expectedScales[i],
+                    "Signalsmith window and update interval use the same bounded scale");
+    }
+    const auto invalidRateConfig = spirit::makeSignalsmithConfiguration(
+        std::numeric_limits<double>::quiet_NaN());
+    ok &= check(invalidRateConfig.timeScale == 1,
+                "invalid sample rate uses the safe reference Signalsmith configuration");
     // Complementary PSOLA grain windows must form a partition of unity
     // across the complete boundary, including clamped out-of-range positions.
     float minimumOutgoing = 1.0f;
