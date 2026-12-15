@@ -66,6 +66,16 @@ int main() {
     ok &= check(!invalid.prepare(48000.0, 1024, 512, 384, 240, 70000),
                 "refuses compensation buffers beyond their fixed capacity");
 
+    // Two equal impulses arrive from engines with different intrinsic latency.
+    // The faster branch is delayed so both impulses reach this mixer together.
+    spirit::PsolaHybridLatencyPlan shortPlan;
+    ok &= check(shortPlan.prepare(48000.0, 100, 40, 20, 10),
+                "prepares the impulse-alignment fixture");
+    ok &= check(shortPlan.psolaRequiredSamples == 90u
+                    && shortPlan.signalsmithCompensationSamples == 0u
+                    && shortPlan.psolaCompensationSamples == 10u,
+                "selects the exact ten-sample PSOLA compensation delay");
+
     // The mixer itself must refuse to advance a pending fade while one
     // compensation ring is still warming up, even if the controller was
     // already told that the renderer is ready.
@@ -100,16 +110,6 @@ int main() {
                         "the crossfade starts only after both aligned paths are primed");
         }
     }
-
-    // Two equal impulses arrive from engines with different intrinsic latency.
-    // The faster branch is delayed so both impulses reach this mixer together.
-    spirit::PsolaHybridLatencyPlan shortPlan;
-    ok &= check(shortPlan.prepare(48000.0, 100, 40, 20, 10),
-                "prepares the impulse-alignment fixture");
-    ok &= check(shortPlan.psolaRequiredSamples == 90u
-                    && shortPlan.signalsmithCompensationSamples == 0u
-                    && shortPlan.psolaCompensationSamples == 10u,
-                "selects the exact ten-sample PSOLA compensation delay");
 
     spirit::PsolaHybridTransition transition;
     ok &= check(transition.prepare(48000.0, 4, 2, 250.0f, 12.0f),
