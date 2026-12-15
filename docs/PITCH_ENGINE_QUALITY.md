@@ -59,7 +59,7 @@ Until those gates pass, Signalsmith remains the default shifter. The goal is to 
 
 `Source/PitchMarkAnalyzer.h` now contains a frame-level prototype for the first PSOLA prerequisite:
 
-- Seed near an expected glottal-cycle position using a waveform-edge magnitude.
+- Seed across a complete phase-search interval using an explicit slope polarity, so overlapping frames do not alternate between rising and falling edges. The chosen polarity is returned and can be held constant by a future streaming tracker.
 - Refine the seed to a fractional sample with a parabolic fit of neighboring slope magnitudes.
 - Chain future same-phase marks with mean-removed normalized cross-correlation over a bounded ±10% period search.
 - Retain fractional sample positions and report average period, average correlation, RMS period variation and maximum period deviation.
