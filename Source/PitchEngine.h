@@ -10,7 +10,7 @@ struct PitchResult
 {
     float frequencyHz = 0.0f;
     float midiNote = 0.0f;
-    float confidence = 0.0f;
+    float confidence = 0.0f; // YIN periodicity confidence; not a calibrated probability.
     float targetMidiNote = 0.0f;
     int quantizedMidiNote = -1;
     float correctionSemitones = 0.0f;
@@ -25,6 +25,8 @@ public:
     PitchResult analyse(const float* samples, std::size_t count, double sampleRate,
                         int key, int scale, float flexTune = 0.0f, float tracking = 50.0f,
                         float minimumHz = 55.0f, float maximumHz = 1200.0f,
+                        // Optional prior from the previous frame; only resolves
+                        // near-equal octave candidates. Negative disables continuity.
                         float preferredMidiNote = -1.0f) noexcept;
 
     static int frequencyToMidi(float frequencyHz) noexcept;
