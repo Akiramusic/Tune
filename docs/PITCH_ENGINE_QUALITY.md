@@ -54,3 +54,15 @@ Skatotune's README and October 2026 status report describe a separate Classic en
 6. Listening tests with real vocal recordings from low, mid and high registers.
 
 Until those gates pass, Signalsmith remains the default shifter. The goal is to compare engines objectively, not to switch to PSOLA merely because it is specialized for monophonic voice.
+
+## Experimental pitch-mark analyzer
+
+`Source/PitchMarkAnalyzer.h` now contains a frame-level prototype for the first PSOLA prerequisite:
+
+- Seed near an expected glottal-cycle position using a waveform-edge magnitude.
+- Refine the seed to a fractional sample with a parabolic fit of neighboring slope magnitudes.
+- Chain future same-phase marks with mean-removed normalized cross-correlation over a bounded ±10% period search.
+- Retain fractional sample positions and report average period/correlation.
+- Reject non-finite, insufficient-energy and weakly correlated material.
+
+The analyzer is not connected to `RealtimeTuner` and does not change the active shifter. Its first synthetic test matrix covers a clean 220 Hz tone, a harmonic-rich 110 Hz voice, a 220→240 Hz glide, noise-only input and non-finite samples. Passing these cases is only a foundation; real-vocal pitch marks, creaky voice and voiced/unvoiced boundaries remain unvalidated.
