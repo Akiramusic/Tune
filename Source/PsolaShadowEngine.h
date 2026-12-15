@@ -17,6 +17,7 @@ struct PsolaShadowStats {
     std::uint64_t processedBlocks = 0;
     std::uint64_t failedBlocks = 0;
     std::uint64_t timelineDiscontinuities = 0;
+    std::uint64_t explicitResets = 0;
     std::uint64_t acceptedMarks = 0;
     std::uint64_t rejectedMarks = 0;
     std::uint64_t scheduledGrains = 0;
@@ -105,7 +106,7 @@ public:
         renderer_.reset();
         expectedInputSample_ = 0;
         hasTimeline_ = false;
-        ++stats_.timelineDiscontinuities;
+        ++stats_.explicitResets;
     }
 
     // inputMarks are absolute host-sample positions from the accepted,
@@ -127,6 +128,7 @@ public:
             || blockSamples <= 0 || blockSamples > maximumBlockSamples
             || static_cast<std::uint64_t>(blockSamples)
                 > std::numeric_limits<std::uint64_t>::max() - blockStart
+            || inputMarkCount > maximumInputMarksPerBlock
             || (inputMarkCount > 0 && inputMarks == nullptr)
             || !std::isfinite(targetSynthesisPeriodSamples)
             || targetSynthesisPeriodSamples < scheduler_.minimumPeriodSamples()
@@ -154,6 +156,7 @@ public:
         }
 
         const auto startTime = std::chrono::steady_clock::now();
+        const auto rendererBefore = renderer_.stats();
         if (!renderer_.pushInputBlock(input, suppliedChannels, blockStart, blockSamples)) {
             ++stats_.failedBlocks;
             return report;
@@ -176,7 +179,6 @@ public:
         report.scheduledGrains = scheduledCount;
         stats_.scheduledGrains += scheduledCount;
 
-        const auto rendererBefore = renderer_.stats();
         report.allScheduledGrainsRendered =
             renderer_.renderGrains(events_.data(), scheduledCount);
         const auto rendererAfter = renderer_.stats();
@@ -199,6 +201,12 @@ public:
         if (!renderer_.renderOutputBlock(blockStart, blockSamples,
                                          outputPointers, channelCount_,
                                          coverage_.data())) {
+            // Recover as a fresh shadow timeline. The audible plugin path is
+            // untouched; this only prevents a broken diagnostic cursor from
+            // poisoning all following shadow blocks.
+            scheduler_.reset();
+            renderer_.reset();
+            hasTimeline_ = false;
             ++stats_.failedBlocks;
             return report;
         }
@@ -290,6 +298,7 @@ public:
 
 private:
     static constexpr float minimumReportedCoverage = 0.50f;
+    static constexpr std::size_t maximumInputMarksPerBlock = 64;
 
     double sampleRate_ = 44100.0;
     int channelCount_ = 1;
