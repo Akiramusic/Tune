@@ -1,0 +1,139 @@
+#include "PsolaGrainScheduler.h"
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <limits>
+
+namespace {
+bool check(bool condition, const char* message) {
+    if (!condition) std::cerr << "FAILED: " << message << '\n';
+    return condition;
+}
+}
+
+int main() {
+    bool ok = true;
+    spirit::PsolaGrainScheduler scheduler;
+    ok &= check(!scheduler.prepare(48000.0, 0), "zero latency is rejected");
+    ok &= check(scheduler.prepare(48000.0, 1200), "valid scheduler configuration is accepted");
+    ok &= check(scheduler.latencySamples() == 1200, "latency is retained exactly");
+    ok &= check(spirit::PsolaGrainScheduler::requiredLatencySamples(1024, 256) == 1280,
+                "required latency includes analysis look-ahead and grain support");
+
+    constexpr double sourcePeriod = 48000.0 / 220.0;
+    constexpr std::uint64_t markCount = 300;
+    for (std::uint64_t i = 0; i < markCount; ++i)
+        ok &= check(scheduler.pushInputMark(100.25 + static_cast<double>(i) * sourcePeriod),
+                    "monotonic input marks are accepted");
+    const double lastMark = 100.25 + static_cast<double>(markCount - 1) * sourcePeriod;
+    ok &= check(!scheduler.pushInputMark(lastMark + 0.01), "latest overlapping-frame duplicate is ignored");
+    ok &= check(!scheduler.pushInputMark(100.25 + 20.0 * sourcePeriod),
+                "older duplicate from an overlapping analysis frame is ignored");
+    ok &= check(!scheduler.pushInputMark(100.0), "backwards mark is rejected");
+    ok &= check(!scheduler.pushInputMark(std::numeric_limits<double>::quiet_NaN()),
+                "non-finite mark is rejected");
+    ok &= check(std::abs(scheduler.estimatedInputPeriodSamples() - sourcePeriod) < 0.02,
+                "input cycle period is tracked from marks");
+
+    std::array<spirit::PsolaGrainEvent, 40> events {};
+    std::uint64_t blockStart = 0;
+    std::size_t totalEvents = 0;
+    double previousOutput = -1.0, previousSource = -1.0;
+    for (int block = 0; block < 80; ++block) {
+        const auto written = scheduler.scheduleBlock(blockStart, 256,
+            static_cast<float>(sourcePeriod * 0.5), events.data(), events.size());
+        for (std::size_t i = 0; i < written; ++i) {
+            const auto& event = events[i];
+            ok &= check(event.outputMarkSample >= static_cast<double>(blockStart)
+                            && event.outputMarkSample < static_cast<double>(blockStart + 256),
+                        "synthesis event is contained in its host block");
+            ok &= check(event.outputMarkSample > previousOutput,
+                        "synthesis phase remains continuous and increasing across blocks");
+            ok &= check(event.sourceMarkSample + 1.0e-6 >= previousSource,
+                        "selected input cycles never move backwards");
+            ok &= check(std::abs((event.outputMarkSample - event.sourceMarkSample) - 1200.0)
+                            <= sourcePeriod * 0.55 + 0.1,
+                        "source-to-output alignment remains within latency plus nearest-cycle error");
+            ok &= check(event.pitchRatio > 1.5f && event.pitchRatio < 2.5f,
+                        "denser synthesis marks raise the resulting pitch ratio");
+            previousOutput = event.outputMarkSample;
+            previousSource = event.sourceMarkSample;
+            ++totalEvents;
+        }
+        blockStart += 256;
+    }
+    ok &= check(totalEvents > 100, "scheduler sustains events through many host blocks");
+    ok &= check(scheduler.stats().scheduledGrains == totalEvents,
+                "scheduled-grain counter matches emitted events");
+    ok &= check(scheduler.stats().duplicateInputMarks == 2,
+                "both recent and older overlapping-frame duplicates are counted");
+    ok &= check(scheduler.stats().rejectedInputMarks == 2,
+                "invalid and genuinely out-of-order mark diagnostics are counted");
+
+    // A target change slews the pulse spacing without resetting absolute phase.
+    const double phaseBeforeChange = scheduler.nextOutputMarkSample();
+    const auto changed = scheduler.scheduleBlock(blockStart, 256,
+        static_cast<float>(sourcePeriod * 1.5), events.data(), events.size());
+    ok &= check(changed > 0, "scheduler continues after target period changes");
+    if (changed > 0) {
+        ok &= check(events[0].outputMarkSample >= phaseBeforeChange - 1.0e-6,
+                    "target change preserves synthesis timeline");
+        ok &= check(events[0].synthesisPeriodSamples < sourcePeriod * 1.5f,
+                    "target period is slew-limited instead of stepped");
+    }
+
+    // Host seek: reset scheduler state, feed marks on the new absolute timeline,
+    // and verify that the first output pulse is delayed by the configured amount.
+    scheduler.reset();
+    for (int i = 0; i < 40; ++i)
+        scheduler.pushInputMark(50000.25 + static_cast<double>(i) * sourcePeriod);
+    const auto afterReset = scheduler.scheduleBlock(51200, 256,
+        static_cast<float>(sourcePeriod), events.data(), events.size());
+    ok &= check(afterReset > 0, "scheduler can restart on a new timeline");
+    if (afterReset > 0)
+        ok &= check(events[0].outputMarkSample - events[0].sourceMarkSample >= 1199.0
+                        && events[0].outputMarkSample - events[0].sourceMarkSample <= 1321.0,
+                    "post-reset events retain their fixed latency alignment");
+
+    // Callback discontinuity is detected and re-anchored; callers should reset
+    // the input mark tracker as well when a host seek invalidates its history.
+    for (int i = 40; i < 80; ++i)
+        scheduler.pushInputMark(50000.25 + static_cast<double>(i) * sourcePeriod);
+    const auto beforeDiscontinuity = scheduler.stats().timelineDiscontinuities;
+    scheduler.scheduleBlock(70000, 256, static_cast<float>(sourcePeriod), events.data(), events.size());
+    ok &= check(scheduler.stats().timelineDiscontinuities == beforeDiscontinuity + 1,
+                "non-contiguous host blocks are detected");
+
+    // Lower output pitch: synthesis pulses become farther apart and the
+    // selected input-cycle cursor advances without ever reversing.
+    scheduler.reset();
+    for (int i = 0; i < 120; ++i)
+        scheduler.pushInputMark(120000.25 + static_cast<double>(i) * sourcePeriod);
+    std::uint64_t downBlock = 121200;
+    bool foundDownwardRatio = false;
+    double previousDownSource = -1.0;
+    for (int block = 0; block < 12; ++block) {
+        const auto written = scheduler.scheduleBlock(downBlock, 256,
+            static_cast<float>(sourcePeriod * 1.5), events.data(), events.size());
+        for (std::size_t i = 0; i < written; ++i) {
+            ok &= check(events[i].sourceMarkSample >= previousDownSource,
+                        "downward shift source marks remain monotonic");
+            previousDownSource = events[i].sourceMarkSample;
+            foundDownwardRatio = foundDownwardRatio
+                || (events[i].pitchRatio > 0.5f && events[i].pitchRatio < 0.8f);
+        }
+        downBlock += 256;
+    }
+    ok &= check(foundDownwardRatio, "sparser synthesis marks lower the pitch ratio");
+
+    scheduler.reset();
+    for (std::size_t i = 0; i < spirit::PsolaGrainScheduler::markCapacity + 20; ++i)
+        scheduler.pushInputMark(100000.0 + static_cast<double>(i) * sourcePeriod);
+    ok &= check(scheduler.stats().queueOverflows == 20,
+                "fixed-capacity mark queue remains bounded and reports overflow");
+
+    if (!ok) return 1;
+    std::cout << "SPIRIT TUNE PSOLA grain scheduler tests passed\n";
+    return 0;
+}
