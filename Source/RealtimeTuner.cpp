@@ -122,23 +122,11 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
     if (latestPitch.voiced)
     {
         samplesSinceVoice = 0;
-        const float candidateTarget = static_cast<float>(latestPitch.quantizedMidiNote);
-        float newTarget = candidateTarget;
-
-        // Add a small hysteresis band around scale-note boundaries. Without
-        // this, vibrato close to a boundary can make the target jump between
-        // two legal notes every analysis frame.
-        if (activeTargetNote >= 0.0f
-            && std::abs(candidateTarget - activeTargetNote) > 0.35f)
-        {
-            const float boundary = 0.5f * (candidateTarget + activeTargetNote);
-            const bool movingUp = candidateTarget > activeTargetNote;
-            const bool crossedBoundary = movingUp
-                ? latestPitch.midiNote > boundary + 0.12f
-                : latestPitch.midiNote < boundary - 0.12f;
-            if (!crossedBoundary)
-                newTarget = activeTargetNote;
-        }
+        // Keep the audio target and the editor's note identity on the same
+        // hysteresis decision, so vibrato near a scale boundary cannot create
+        // false note changes in the Pitch Editor.
+        const float newTarget = PitchEngine::stabilizeTargetNote(
+            activeTargetNote, latestPitch.quantizedMidiNote, latestPitch.midiNote);
 
         const bool sameNote = activeTargetNote >= 0.0f
                            && std::abs(newTarget - activeTargetNote) < 0.35f;
@@ -236,9 +224,10 @@ void RealtimeTuner::publishPitchFrame() noexcept
         const double elapsedSamples = static_cast<double>(sampleClock - ppqBlockStartSample);
         ppqPosition = sampleOffsetToPpq(ppqBlockStart, ppqTempo, elapsedSamples, sampleRateHz);
     }
+    const int stableTarget = latestPitch.voiced && activeTargetNote >= 0.0f
+        ? static_cast<int>(std::lround(activeTargetNote)) : -1;
     pitchQueue[write] = { sampleClock, ppqPosition, latestPitch.midiNote, latestPitch.confidence,
-                          latestPitch.voiced ? latestPitch.quantizedMidiNote : -1,
-                          latestPitch.voiced };
+                          stableTarget, latestPitch.voiced };
     pitchQueueWrite.store(next, std::memory_order_release);
 }
 
