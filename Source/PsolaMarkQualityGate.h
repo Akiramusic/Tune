@@ -65,6 +65,10 @@ struct PsolaMarkQuality {
     float maximumCycleStepRatio = 0.0f;
     float periodExcursionRatio = 0.0f;
     float detectorDisagreementCents = 0.0f;
+    float overlapMatchRatio = 1.0f;
+    float overlapRmsPhaseErrorRatio = 0.0f;
+    float overlapPeakPhaseErrorRatio = 0.0f;
+    std::uint32_t overlapCandidateCount = 0;
 };
 
 // Streaming frame-quality gate for the experimental PSOLA path. It preserves
@@ -351,7 +355,7 @@ public:
             return result;
         }
 
-        if (!checkOverlapPhaseAndStore(analysis, frameEndHostSample, median)) {
+        if (!checkOverlapPhaseAndStore(analysis, frameEndHostSample, median, result)) {
             result.accepted = false;
             result.rejection = PsolaMarkRejectReason::phaseDiscontinuity;
             ++stats_.phaseDiscontinuities;
@@ -398,7 +402,8 @@ private:
 
     bool checkOverlapPhaseAndStore(const PitchMarkAnalysis& analysis,
                                    double frameEndHostSample,
-                                   double medianPeriodAnalysisSamples) noexcept {
+                                   double medianPeriodAnalysisSamples,
+                                   PsolaMarkQuality& quality) noexcept {
         if (frameLengthAnalysisSamples_ == 0) {
             return true;
         }
@@ -451,6 +456,10 @@ private:
             ? std::sqrt(squaredPhaseError / static_cast<double>(candidates))
                 / periodHostSamples : 0.0;
         const double maximumPhaseErrorRatio = maximumPhaseError / periodHostSamples;
+        quality.overlapCandidateCount = static_cast<std::uint32_t>(candidates);
+        quality.overlapMatchRatio = static_cast<float>(matchRatio);
+        quality.overlapRmsPhaseErrorRatio = static_cast<float>(rmsPhaseErrorRatio);
+        quality.overlapPeakPhaseErrorRatio = static_cast<float>(maximumPhaseErrorRatio);
         const bool enoughOverlapMarks = candidates >= 3;
         const bool phaseContinuous = !enoughOverlapMarks
             || (matchRatio >= minimumOverlapMatchRatio
