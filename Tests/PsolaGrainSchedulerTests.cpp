@@ -175,6 +175,44 @@ int main() {
     ok &= check(highRateEventFound,
                 "host-sample-domain marks schedule correctly at 192 kHz");
 
+    // At unity, the scheduler must not snap source time to the nearest
+    // detected pitch mark. With natural period motion, that snap creates
+    // sample-level phase modulation even though no pitch change was requested.
+    spirit::PsolaGrainScheduler unityTimelineScheduler;
+    ok &= check(unityTimelineScheduler.prepare(48000.0, 1200),
+                "unity timeline scheduler prepares");
+    constexpr double variablePeriodBase = 48000.0 / 220.0;
+    double variableMark = 100.25;
+    for (int i = 0; i < 160; ++i) {
+        const double modulation = 1.0
+            + 0.035 * std::sin(static_cast<double>(i) * 0.31)
+            + 0.012 * std::sin(static_cast<double>(i) * 0.071);
+        variableMark += variablePeriodBase * modulation;
+        ok &= check(unityTimelineScheduler.pushInputMark(variableMark),
+                    "unity fixture accepts smooth natural pitch movement");
+    }
+    const float unityInputPeriod = unityTimelineScheduler.estimatedInputPeriodSamples();
+    std::uint64_t unityBlockStart = 0;
+    std::size_t unityTimelineEvents = 0;
+    std::array<spirit::PsolaGrainEvent, 40> unityTimelineEventsBuffer {};
+    for (int block = 0; block < 140; ++block) {
+        const auto written = unityTimelineScheduler.scheduleBlock(
+            unityBlockStart, 256, unityInputPeriod,
+            unityTimelineEventsBuffer.data(), unityTimelineEventsBuffer.size());
+        for (std::size_t i = 0; i < written; ++i) {
+            const auto& event = unityTimelineEventsBuffer[i];
+            ok &= check(std::abs((event.outputMarkSample - event.sourceMarkSample)
+                                    - 1200.0) < 1.0e-6,
+                        "unity events preserve exact fixed-latency source alignment");
+            ok &= check(std::abs(event.pitchRatio - 1.0f) < 1.0e-6f,
+                        "unity timeline mapping reports an exact unity ratio");
+            ++unityTimelineEvents;
+        }
+        unityBlockStart += 256;
+    }
+    ok &= check(unityTimelineEvents > 50,
+                "unity timeline regression exercises many variable-period events");
+
     // Event centres are emitted ahead of the current callback so each grain's
     // leading half-window can be rendered before its destination samples are read.
     spirit::PsolaGrainScheduler lookAheadScheduler;
