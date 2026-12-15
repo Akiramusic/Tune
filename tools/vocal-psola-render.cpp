@@ -652,6 +652,32 @@ bool runSelfTest(std::string& error)
         segment.correctionSemitones.push_back(12.0f);
     }
 
+    // Unity must preserve the original waveform in the fully periodic region.
+    // This is a stricter baseline than merely checking that the estimated F0 is
+    // unchanged: it catches phase slips, overlap weighting errors and grain holes.
+    std::vector<float> unityOutput;
+    PsolaRenderStats unityStats;
+    if (!renderPsolaOffline(source, frames, 1, sampleRate, { segment },
+                            0.0f, false, unityOutput, unityStats, error))
+        return false;
+
+    double unityErrorEnergy = 0.0;
+    double unityReferenceEnergy = 0.0;
+    for (std::size_t i = 5000; i < 40000; ++i)
+    {
+        const double difference = static_cast<double>(unityOutput[i]) - source[i];
+        unityErrorEnergy += difference * difference;
+        unityReferenceEnergy += static_cast<double>(source[i]) * source[i];
+    }
+    const double unityNrmse = unityReferenceEnergy > 1.0e-12
+        ? std::sqrt(unityErrorEnergy / unityReferenceEnergy) : 1.0e9;
+    const auto unityPeriod = estimatePeriodByAutocorrelation(
+        unityOutput, 6000, 38000, 160, 240);
+    const double unityFrequency = unityPeriod > 0.0
+        ? sampleRate / unityPeriod : 0.0;
+    const double unityCentsError = unityFrequency > 0.0
+        ? std::abs(1200.0 * std::log2(unityFrequency / 220.0)) : 1.0e9;
+
     std::vector<float> output;
     PsolaRenderStats fixedStats;
     if (!renderPsolaOffline(source, frames, 1, sampleRate, { segment },
@@ -716,12 +742,17 @@ bool runSelfTest(std::string& error)
             && centsError <= 35.0;
     };
 
-    if (!passesQualityChecks(fixedStats, fixedCentsError)
+    if (!passesQualityChecks(unityStats, unityCentsError)
+        || unityNrmse > 0.03
+        || !passesQualityChecks(fixedStats, fixedCentsError)
         || !passesQualityChecks(autoStats, autoCentsError)
         || !passesQualityChecks(transitionStats, std::max(earlyCentsError, lateCentsError)))
     {
         std::ostringstream message;
-        message << "PSOLA offline self-test failed: fixed_hz=" << fixedFrequency
+        message << "PSOLA offline self-test failed: unity_hz=" << unityFrequency
+                << " unity_cents_error=" << unityCentsError
+                << " unity_nrmse=" << unityNrmse
+                << " fixed_hz=" << fixedFrequency
                 << " fixed_cents_error=" << fixedCentsError
                 << " auto_hz=" << autoFrequency
                 << " auto_cents_error=" << autoCentsError
