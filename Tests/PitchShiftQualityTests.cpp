@@ -26,7 +26,8 @@ struct RenderedAudio
 
 RenderedAudio render(const std::vector<float>& input, double sampleRate,
                      float transposeSemitones, float tonalityLimitHz,
-                     float formantBaseHz, bool compensateFormants)
+                     float formantBaseHz, bool compensateFormants,
+                     float formantFactor = 1.0f)
 {
     constexpr int blockSize = 256;
     if (input.empty() || input.size() % blockSize != 0)
@@ -41,7 +42,7 @@ RenderedAudio render(const std::vector<float>& input, double sampleRate,
         tonalityLimitHz > 0.0f ? tonalityLimitHz / static_cast<float>(sampleRate) : 0.0f);
     shifter.setFormantBase(formantBaseHz > 0.0f
         ? formantBaseHz / static_cast<float>(sampleRate) : 0.0f);
-    shifter.setFormantFactor(1.0f, compensateFormants);
+    shifter.setFormantFactor(formantFactor, compensateFormants);
 
     RenderedAudio result;
     result.samples.resize(input.size(), 0.0f);
@@ -559,6 +560,32 @@ int main()
         referenceEnvelope, plainRefinedEnvelope);
     const double compensatedRefinedEnvelopeRmseDb =
         spirit::harmonicLogEnvelopeRmseDb(referenceEnvelope, compensatedRefinedEnvelope);
+
+    // Sweep the formant multiplier offline to determine whether the current
+    // default is the right mapping for upward pitch correction. This is a
+    // diagnostic matrix only; it does not change the plugin's live default.
+    constexpr std::array<float, 5> formantFactorSweep {
+        0.75f, 0.875f, 1.0f, 1.125f, 1.3333333f
+    };
+    std::array<double, formantFactorSweep.size()> formantFactorErrors {};
+    for (std::size_t i = 0; i < formantFactorSweep.size(); ++i)
+    {
+        const auto swept = render(vowelInput, formantRate, shiftSemitones,
+            8000.0f, vowelF0, true, formantFactorSweep[i]);
+        const double sweptF0 = estimateFundamentalByAutocorrelation(
+            swept.samples, formantRate, metricStart, metricLength, 280.0, 310.0);
+        std::vector<double> sweptEnvelope;
+        const bool sweptValid = spirit::measureHarmonicLogEnvelope(
+            swept.samples, formantRate, metricStart, metricLength, sweptF0,
+            250.0, 4500.0, 100.0, 180.0, sweptEnvelope);
+        formantFactorErrors[i] = spirit::harmonicLogEnvelopeRmseDb(
+            referenceEnvelope, sweptEnvelope);
+        ok &= check(sweptValid && std::isfinite(formantFactorErrors[i]),
+                    "Formant-factor sweep produces a finite envelope metric");
+        std::cout << "formantFactorSweep factor=" << formantFactorSweep[i]
+                  << " outputF0=" << sweptF0
+                  << " envelopeRmseDb=" << formantFactorErrors[i] << '\\n';
+    }
     auto gainScaledReference = vowelReference;
     for (float& sample : gainScaledReference)
         sample *= 0.37f;
