@@ -31,7 +31,12 @@ RenderedAudio render(const std::vector<float>& input, double sampleRate,
         return {};
 
     signalsmith::stretch::SignalsmithStretch<float> shifter(0x535049524954ULL);
-    shifter.configure(1, 2048, blockSize, true);
+    // Keep the shifter's analysis window and update interval approximately
+    // constant in milliseconds as the host sample rate changes. A fixed 2048
+    // sample window shrinks to ~10.7 ms at 192 kHz and loses pitch precision.
+    const int timeScale = std::max(
+        1, static_cast<int>(std::ceil(sampleRate / 48000.0)));
+    shifter.configure(1, 2048 * timeScale, blockSize * timeScale, true);
     shifter.setTransposeSemitones(
         transposeSemitones,
         tonalityLimitHz > 0.0f ? tonalityLimitHz / static_cast<float>(sampleRate) : 0.0f);
