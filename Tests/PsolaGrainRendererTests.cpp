@@ -174,6 +174,10 @@ int main() {
                 "renderer restarts on a new host sample range after reset");
     ok &= check(octaveRenderer.stats().timelineDiscontinuities == 0,
                 "explicit reset does not masquerade as a discontinuity");
+    ok &= check(octaveRenderer.pushInputBlock(discontinuityInput, 1, 51000, 256),
+                "renderer accepts a new block after a host timeline jump");
+    ok &= check(octaveRenderer.stats().timelineDiscontinuities == 1,
+                "renderer detects and invalidates history across a host timeline jump");
 
     if (!ok)
         return 1;
