@@ -70,3 +70,17 @@ The compiled C++ renderer and mark diagnostic were run locally against a private
 - These numbers establish that the C++ executable runs on this particular recording. They do not establish commercial-quality sound, formant fidelity or artifact-free performance. The renderer applies PSOLA to all channels wherever coverage exists, using a mono analysis signal, so a clean isolated vocal stem is the preferred quality-evaluation input.
 
 macOS AU/VST3 build validation remains separate from the isolated Linux DSP tests; the latest macOS workflow attempt was cancelled before build completion.
+
+
+## Unity phase-alignment follow-up (2026-12-15)
+
+The earlier private full-mix exercise reported a unity waveform NRMSE of 0.923. One concrete failure mode was nearest-cycle source-mark snapping even when the requested pitch ratio was exactly 1:1: the chosen source mark could differ from the source time represented by the output centre, introducing avoidable phase/time displacement.
+
+The scheduler now keeps the exact fixed-latency source mapping at unity (sourceMarkSample = outputMarkSample - latencySamples). It still uses adjacent detected marks to obtain local period geometry for grain support. The non-unity nearest-cycle selection and pitch-shift path are unchanged.
+
+Regression coverage now includes:
+- A variable-period mark sequence that verifies exact source/output latency alignment at unity.
+- An end-to-end dynamic vocal fixture with portamento and vibrato that checks the rendered unity waveform against its source.
+- unity_nrmse and unity_max_abs_error diagnostics when the offline renderer is run with a fixed 0-semitone request.
+
+The Clang AddressSanitizer/UndefinedBehaviorSanitizer workflow passed, including the offline PSOLA self-test, after this change. The reported 0.923 value is the pre-fix real-recording measurement; it has not yet been re-measured on that private recording. A passing synthetic regression is not a substitute for that real-vocal rerun.
