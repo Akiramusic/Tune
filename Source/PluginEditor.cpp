@@ -430,7 +430,7 @@ void SpiritTuneAudioProcessorEditor::rebuildNoteSegments()
         const bool noteChanged = active && frame.targetMidiNote != current.targetMidiNote;
         const bool gapTooLarge = active && frame.samplePosition > current.endSample
                               && frame.samplePosition - current.endSample > maximumGap;
-        const bool canSplitAtMidpoint = noteChanged && hasPreviousVoicedFrame
+        const bool canSplitAtMidpoint = noteChanged && !gapTooLarge && hasPreviousVoicedFrame
             && frame.samplePosition >= previousVoicedFrame.samplePosition;
 
         // Adjacent notes share the exact midpoint between their analysis
