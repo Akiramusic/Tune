@@ -66,6 +66,9 @@ int main() {
                         "source-to-output alignment remains within latency plus nearest-cycle error");
             ok &= check(event.pitchRatio > 1.5f && event.pitchRatio < 2.5f,
                         "denser synthesis marks raise the resulting pitch ratio");
+            ok &= check(std::abs(event.sourcePeriodBeforeSamples - sourcePeriod) < 0.02
+                            && std::abs(event.sourcePeriodAfterSamples - sourcePeriod) < 0.02,
+                        "scheduler reports the original adjacent source-mark intervals");
             previousOutput = event.outputMarkSample;
             previousSource = event.sourceMarkSample;
             ++totalEvents;
