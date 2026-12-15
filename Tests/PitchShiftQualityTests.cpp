@@ -584,7 +584,7 @@ int main()
                     "Formant-factor sweep produces a finite envelope metric");
         std::cout << "formantFactorSweep factor=" << formantFactorSweep[i]
                   << " outputF0=" << sweptF0
-                  << " envelopeRmseDb=" << formantFactorErrors[i] << '\\n';
+                  << " envelopeRmseDb=" << formantFactorErrors[i] << std::endl;
     }
     auto gainScaledReference = vowelReference;
     for (float& sample : gainScaledReference)
