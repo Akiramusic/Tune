@@ -62,7 +62,7 @@ Until those gates pass, Signalsmith remains the default shifter. The goal is to 
 - Seed near an expected glottal-cycle position using a waveform-edge magnitude.
 - Refine the seed to a fractional sample with a parabolic fit of neighboring slope magnitudes.
 - Chain future same-phase marks with mean-removed normalized cross-correlation over a bounded ±10% period search.
-- Retain fractional sample positions and report average period/correlation.
+- Retain fractional sample positions and report average period, average correlation, RMS period variation and maximum period deviation.
 - Reject non-finite, insufficient-energy and weakly correlated material.
 
 The analyzer is not connected to `RealtimeTuner` and does not change the active shifter. Its first synthetic test matrix covers a clean 220 Hz tone, a harmonic-rich 110 Hz voice, a 220→240 Hz glide, noise-only input and non-finite samples. Passing these cases is only a foundation; real-vocal pitch marks, creaky voice and voiced/unvoiced boundaries remain unvalidated.
