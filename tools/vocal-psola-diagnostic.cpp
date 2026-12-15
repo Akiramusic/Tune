@@ -2,6 +2,7 @@
 #include "vocal-corpus-eval.cpp"
 #include "../Source/PitchMarkAnalyzer.h"
 #include "../Source/PsolaMarkQualityGate.h"
+#include "../Source/PsolaPitchMarkTracker.h"
 
 #include <cmath>
 #include <fstream>
@@ -120,8 +121,11 @@ int main(int argc, char** argv)
 
     PitchEngine detector;
     PsolaMarkQualityGate gate;
+    PsolaPitchMarkTracker tracker;
     if (!gate.prepare(analysisRate, factor, static_cast<std::uint32_t>(hopSize),
-                      static_cast<std::uint32_t>(frameSize))) {
+                      static_cast<std::uint32_t>(frameSize))
+        || !tracker.prepare(analysisRate, factor, static_cast<std::uint32_t>(hopSize),
+                            static_cast<std::uint32_t>(frameSize))) {
         std::cerr << "Analysis error: PSOLA quality gate preparation failed\n";
         return 1;
     }
@@ -136,7 +140,7 @@ int main(int argc, char** argv)
               "quality_confidence,period_jitter_ratio,cycle_step_ratio,"
               "period_excursion_ratio,detector_disagreement_cents,"
               "overlap_candidates,overlap_match_ratio,overlap_rms_phase_error_ratio,"
-              "overlap_peak_phase_error_ratio\n";
+              "overlap_peak_phase_error_ratio,mark_anchor_used\n";
     report << std::fixed << std::setprecision(6);
 
     std::size_t frameCount = 0;
@@ -151,22 +155,26 @@ int main(int argc, char** argv)
         const auto pitch = detector.analyse(frame, frameSize, analysisRate,
             key, scale, 0.0f, tracking, 55.0f, 1200.0f, -1.0f);
 
-        PitchMarkAnalysis marks;
         if (pitch.voiced) {
-            marks = PitchMarkAnalyzer::analyse(frame, frameSize,
-                                                analysisRate, pitch.frequencyHz);
             ++voicedFrames;
             confidenceSum += pitch.confidence;
         }
-        if (marks.valid)
-            ++markValidFrames;
 
         const std::uint64_t rawHostSample =
             static_cast<std::uint64_t>(start + frameSize) * factor - 1u;
         const double effectiveHostSample = static_cast<double>(rawHostSample)
                                          - effectiveGroupDelay;
+        const auto marks = tracker.analyse(
+            frame, frameSize, pitch.frequencyHz, effectiveHostSample, pitch.voiced);
+        if (marks.valid)
+            ++markValidFrames;
+
         const auto quality = gate.evaluate(
             marks, pitch.frequencyHz, effectiveHostSample, pitch.voiced);
+        if (quality.accepted)
+            tracker.commit(marks, effectiveHostSample);
+        else
+            tracker.invalidate();
 
         if (quality.accepted) ++acceptedFrames;
         else ++rejectedFrames;
@@ -186,7 +194,8 @@ int main(int argc, char** argv)
                << quality.overlapCandidateCount << ','
                << quality.overlapMatchRatio << ','
                << quality.overlapRmsPhaseErrorRatio << ','
-               << quality.overlapPeakPhaseErrorRatio << '\n';
+               << quality.overlapPeakPhaseErrorRatio << ','
+               << (tracker.lastFrameUsedAnchor() ? 1 : 0) << '\n';
         ++frameCount;
     }
 
@@ -208,6 +217,9 @@ int main(int argc, char** argv)
               << "gate_accepted_frames=" << stats.acceptedFrames << '\n'
               << "gate_weak_correlation=" << stats.weakCorrelation << '\n'
               << "gate_phase_discontinuities=" << stats.phaseDiscontinuities << '\n'
+              << "tracker_anchored_frames=" << tracker.stats().anchoredFrames << '\n'
+              << "tracker_free_running_frames=" << tracker.stats().freeRunningFrames << '\n'
+              << "tracker_committed_frames=" << tracker.stats().committedFrames << '\n'
               << "gate_timeline_discontinuities=" << stats.timelineDiscontinuities << '\n'
               << "render_scope=mark_quality_diagnostic_only\n";
     return report ? 0 : 1;
