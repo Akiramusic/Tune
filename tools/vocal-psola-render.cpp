@@ -32,6 +32,14 @@ struct MarkSegment
     std::vector<float> correctionSemitones;
 };
 
+struct PsolaCoverageRegion
+{
+    double firstSupportStart = 0.0;
+    double firstCentre = 0.0;
+    double lastCentre = 0.0;
+    double lastSupportEnd = 0.0;
+};
+
 bool parseScale(const std::string& value, int& scale)
 {
     if (value == "major") { scale = 0; return true; }
@@ -251,6 +259,8 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
 
     std::vector<PsolaGrainEvent> events;
     events.reserve(totalMarks * 2u);
+    std::vector<PsolaCoverageRegion> coverageRegions;
+    coverageRegions.reserve(segments.size());
     std::array<PsolaGrainEvent, 32> blockEvents {};
     PsolaGrainSchedulerStats aggregateSchedulerStats {};
 
@@ -259,6 +269,7 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
         if (segment.marks.size() < 3)
             continue;
 
+        const std::size_t firstSegmentEventIndex = events.size();
         double segmentMaximumPeriod = 0.0;
         for (std::size_t i = 1; i < segment.marks.size(); ++i)
             segmentMaximumPeriod = std::max(
@@ -336,6 +347,31 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
             blockStart += renderBlockSize;
         }
 
+        if (events.size() > firstSegmentEventIndex)
+        {
+            const auto& firstEvent = events[firstSegmentEventIndex];
+            const auto& lastEvent = events.back();
+            const double firstSourceBefore = firstEvent.sourcePeriodBeforeSamples > 0.0f
+                ? firstEvent.sourcePeriodBeforeSamples : firstEvent.sourcePeriodSamples;
+            const double firstSynthesisBefore = firstEvent.synthesisPeriodBeforeSamples > 0.0f
+                ? firstEvent.synthesisPeriodBeforeSamples : firstEvent.synthesisPeriodSamples;
+            const double lastSourceAfter = lastEvent.sourcePeriodAfterSamples > 0.0f
+                ? lastEvent.sourcePeriodAfterSamples : lastEvent.sourcePeriodSamples;
+            const double lastSynthesisAfter = lastEvent.synthesisPeriodAfterSamples > 0.0f
+                ? lastEvent.synthesisPeriodAfterSamples : lastEvent.synthesisPeriodSamples;
+            const double firstHalfWindow = std::min(firstSourceBefore, firstSynthesisBefore);
+            const double lastHalfWindow = std::min(lastSourceAfter, lastSynthesisAfter);
+            if (firstHalfWindow > 0.0 && lastHalfWindow > 0.0)
+            {
+                coverageRegions.push_back({
+                    firstEvent.outputMarkSample - firstHalfWindow,
+                    firstEvent.outputMarkSample,
+                    lastEvent.outputMarkSample,
+                    lastEvent.outputMarkSample + lastHalfWindow
+                });
+            }
+        }
+
         // The scheduler is reset for every voiced segment. Preserve its
         // diagnostics before the next reset so the final report describes the
         // entire file rather than only the last accepted phrase.
@@ -386,6 +422,53 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
     std::vector<float> shifted(static_cast<std::size_t>(paddedLength)
                                    * static_cast<std::size_t>(channels), 0.0f);
     std::vector<float> coverage(static_cast<std::size_t>(paddedLength), 0.0f);
+
+    // The renderer's accumulated Hann weight is an overlap-add normalization
+    // denominator, not a dry/wet confidence value. With downward shifts the
+    // synthesis marks spread farther apart than source marks, so that raw sum
+    // naturally dips between grains even when every expected grain is present.
+    // Build the expected overlap sum from the scheduled events. The ratio of
+    // actual to expected weight then measures missing/unrendered support rather
+    // than pitch-ratio-dependent Hann geometry.
+    std::vector<float> expectedCoverage(static_cast<std::size_t>(paddedLength), 0.0f);
+    constexpr double coveragePi = 3.1415926535897932384626433832795;
+    for (const auto& event : events)
+    {
+        const double sourceBefore = event.sourcePeriodBeforeSamples > 0.0f
+            ? event.sourcePeriodBeforeSamples : event.sourcePeriodSamples;
+        const double sourceAfter = event.sourcePeriodAfterSamples > 0.0f
+            ? event.sourcePeriodAfterSamples : event.sourcePeriodSamples;
+        const double synthesisBefore = event.synthesisPeriodBeforeSamples > 0.0f
+            ? event.synthesisPeriodBeforeSamples : event.synthesisPeriodSamples;
+        const double synthesisAfter = event.synthesisPeriodAfterSamples > 0.0f
+            ? event.synthesisPeriodAfterSamples : event.synthesisPeriodSamples;
+        const double leftHalfWindow = std::min(sourceBefore, synthesisBefore);
+        const double rightHalfWindow = std::min(sourceAfter, synthesisAfter);
+        if (!std::isfinite(leftHalfWindow) || !std::isfinite(rightHalfWindow)
+            || leftHalfWindow <= 0.0 || rightHalfWindow <= 0.0)
+            continue;
+
+        const double first = std::ceil(event.outputMarkSample - leftHalfWindow);
+        const double last = std::floor(event.outputMarkSample + rightHalfWindow);
+        if (last < 0.0 || first >= static_cast<double>(paddedLength))
+            continue;
+        const auto firstSample = static_cast<std::uint64_t>(std::max(0.0, first));
+        const auto lastSample = static_cast<std::uint64_t>(
+            std::min(last, static_cast<double>(paddedLength - 1u)));
+        for (std::uint64_t destination = firstSample;
+             destination <= lastSample; ++destination)
+        {
+            const double offset = static_cast<double>(destination) - event.outputMarkSample;
+            const double halfWindow = offset < 0.0 ? leftHalfWindow : rightHalfWindow;
+            const double normalized = offset / halfWindow;
+            if (std::abs(normalized) >= 1.0)
+                continue;
+            const float weight = static_cast<float>(
+                0.5 * (1.0 + std::cos(coveragePi * normalized)));
+            if (weight > 1.0e-7f)
+                expectedCoverage[static_cast<std::size_t>(destination)] += weight;
+        }
+    }
     std::array<std::array<float, renderBlockSize>, maximumChannels> inputBlock {};
     std::array<std::array<float, renderBlockSize>, maximumChannels> outputBlock {};
     std::array<float*, maximumChannels> outputPointers {};
@@ -507,7 +590,35 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
     for (std::size_t frame = 0; frame < frames; ++frame)
     {
         const std::size_t delayedFrame = frame + latency;
-        const float wetWeight = std::clamp(coverage[delayedFrame], 0.0f, 1.0f);
+        const double outputSample = static_cast<double>(delayedFrame);
+        const float expectedWeight = expectedCoverage[delayedFrame];
+        const float availableWeight = coverage[delayedFrame];
+        const float availability = expectedWeight > 1.0e-6f
+            ? std::clamp(availableWeight / expectedWeight, 0.0f, 1.0f) : 0.0f;
+
+        const auto smoothStep = [](double value) noexcept
+        {
+            const double x = std::clamp(value, 0.0, 1.0);
+            return x * x * (3.0 - 2.0 * x);
+        };
+        float boundaryEnvelope = 0.0f;
+        for (const auto& region : coverageRegions)
+        {
+            if (outputSample < region.firstSupportStart
+                || outputSample > region.lastSupportEnd)
+                continue;
+            const double fadeInLength = region.firstCentre - region.firstSupportStart;
+            const double fadeOutLength = region.lastSupportEnd - region.lastCentre;
+            const double fadeIn = fadeInLength > 1.0e-9
+                ? smoothStep((outputSample - region.firstSupportStart) / fadeInLength)
+                : 1.0;
+            const double fadeOut = fadeOutLength > 1.0e-9
+                ? smoothStep((region.lastSupportEnd - outputSample) / fadeOutLength)
+                : 1.0;
+            boundaryEnvelope = std::max(
+                boundaryEnvelope, static_cast<float>(std::min(fadeIn, fadeOut)));
+        }
+        const float wetWeight = availability * boundaryEnvelope;
         coveredSamples += wetWeight >= 0.95f ? 1u : 0u;
         for (int channel = 0; channel < channels; ++channel)
         {
@@ -1076,6 +1187,7 @@ bool runSelfTest(std::string& error)
             referenceEnvelope, renderedEnvelope);
         const bool valid = referenceValid && renderedValid
             && renderStats.renderer.renderedGrains >= 20
+            && renderStats.coverageRatio >= 0.75
             && std::isfinite(errorDb);
         std::cout << "PSOLA formantBank case=" << testCase.name
                   << " inputF0=" << testCase.inputF0
