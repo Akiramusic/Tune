@@ -305,7 +305,7 @@ private:
     }
 
     bool readCubic(int channel, double position, float& value) const noexcept {
-        if (!std::isfinite(position) || position < 1.0
+        if (inputWriteEnd_ < 4u || !std::isfinite(position) || position < 1.0
             || position >= static_cast<double>(inputWriteEnd_ - 2u))
             return false;
         const double baseDouble = std::floor(position);
