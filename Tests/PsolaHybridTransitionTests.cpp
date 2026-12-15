@@ -50,6 +50,18 @@ int main() {
     ok &= check(transition.targetBlendAmount() == 0.0f,
                 "PSOLA cannot enter before phase compatibility is verified");
 
+    auto borderline = quality;
+    borderline.confidence = 0.61f;
+    for (int i = 0; i < 5; ++i)
+        transition.observe(borderline, true, 0.0f, true, true, true);
+    ok &= check(transition.targetBlendAmount() == 0.0f,
+                "confidence below the entry threshold cannot arm PSOLA");
+
+    for (int i = 0; i < 5; ++i)
+        transition.observe(quality, false, 0.0f, true, true, true);
+    ok &= check(transition.targetBlendAmount() == 0.0f,
+                "unvoiced frames cannot arm PSOLA");
+
     for (int i = 0; i < 3; ++i)
         transition.observe(quality, true, 0.0f, true, true, true);
     ok &= check(transition.targetBlendAmount() == 0.0f,
@@ -104,6 +116,19 @@ int main() {
     transition.observe(quality, true, 0.90f, true, true, true);
     ok &= check(transition.targetBlendAmount() == 0.0f,
                 "a strong transient forces a return to Signalsmith");
+    advance(transition, 480);
+
+    auto portamento = quality;
+    portamento.motion = spirit::PsolaMarkMotion::portamentoLike;
+    for (int i = 0; i < 4; ++i)
+        transition.observe(portamento, true, 0.0f, true, true, true);
+    ok &= check(transition.targetBlendAmount() == 1.0f,
+                "smooth portamento-like motion is eligible for PSOLA");
+    const auto portamentoBlend = advance(transition, 960);
+    ok &= check(portamentoBlend.psola == 1.0f,
+                "portamento reaches the PSOLA path after its guarded fade-in");
+    transition.observe(weak, true, 0.0f, true, true, true);
+    transition.observe(weak, true, 0.0f, true, true, true);
     advance(transition, 480);
 
     auto complex = quality;
