@@ -256,6 +256,15 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
         if (segment.marks.size() < 3)
             continue;
 
+        double segmentMaximumPeriod = 0.0;
+        for (std::size_t i = 1; i < segment.marks.size(); ++i)
+            segmentMaximumPeriod = std::max(
+                segmentMaximumPeriod, segment.marks[i] - segment.marks[i - 1]);
+        if (!std::isfinite(segmentMaximumPeriod) || segmentMaximumPeriod <= 0.0)
+            continue;
+        const double latestSupportedOutputCentre = segment.marks.back() + latency
+            - 0.55 * segmentMaximumPeriod;
+
         scheduler.reset();
         std::size_t nextMark = 0;
         std::size_t targetMarkIndex = 0;
@@ -264,10 +273,13 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
             0.0, firstEventCentre - static_cast<double>(lookAhead) - renderBlockSize);
         std::uint64_t blockStart = static_cast<std::uint64_t>(
             std::floor(requestedStart / renderBlockSize) * renderBlockSize);
-        const double finalTimeline = segment.marks.back() + latency
-            + static_cast<double>(lookAhead) + renderBlockSize;
-
-        while (static_cast<double>(blockStart) < finalTimeline)
+        // Stop once the next output interval reaches the last source centre
+        // for which the scheduler can still see its required future mark.
+        // Continuing past this point cannot add valid grains: it only lets the
+        // output clock run ahead while the final source mark is unavailable,
+        // inflating lateSynthesisMarks with end-of-segment catch-up skips.
+        while (static_cast<double>(blockStart) + static_cast<double>(lookAhead)
+               < latestSupportedOutputCentre)
         {
             const std::uint64_t blockEnd = blockStart + renderBlockSize;
             while (nextMark < segment.marks.size()
@@ -903,6 +915,7 @@ bool runSelfTest(std::string& error)
         return stats.renderer.renderedGrains >= 100
             && stats.coverageRatio >= 0.75
             && stats.eventsNotRendered <= 4
+            && stats.scheduler.lateSynthesisMarks <= 1
             && stats.renderer.lateGrains == 0
             && stats.renderer.unavailableSourceGrains == 0
             && centsError <= 35.0;
