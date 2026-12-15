@@ -125,6 +125,22 @@ int main()
     ok &= check(highRate.voiced && std::abs(highRate.frequencyHz - 220.0f) < 3.0f,
                 "A3 detection at 96 kHz");
 
+    // Verify pitch tracking remains consistent across common and high host
+    // rates. The analysis window is fixed after decimation, so each case
+    // exercises the rate conversion and lag mapping without heap allocation.
+    constexpr std::array<double, 4> additionalRates { 48000.0, 88200.0, 176400.0, 192000.0 };
+    std::array<float, 8192> rateTestTone {};
+    for (const double rate : additionalRates)
+    {
+        for (std::size_t i = 0; i < rateTestTone.size(); ++i)
+            rateTestTone[i] = 0.45f * std::sin(2.0 * pi * 220.0
+                                               * static_cast<double>(i) / rate);
+        const auto rateResult = engine.analyse(rateTestTone.data(), rateTestTone.size(),
+                                               rate, 9, 1, 0.0f, 50.0f);
+        ok &= check(rateResult.voiced && std::abs(rateResult.frequencyHz - 220.0f) < 3.0f,
+                    "A3 detection remains accurate across host sample rates");
+    }
+
 
     // Mid-range male voice, with a little deterministic noise.
     for (std::size_t i = 0; i < tone.size(); ++i)
