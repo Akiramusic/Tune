@@ -85,11 +85,11 @@ int main() {
     ok &= check(startupScheduler.prepare(48000.0, 5000),
                 "startup scheduler prepares");
     auto startupFrame = makeFrame(2.25f, 222.25f, 442.25f);
-    ok &= check(startupAdapter.pushFrame(startupFrame, 1024, 1000.0, 2,
+    ok &= check(startupAdapter.pushFrame(startupFrame, 1024, 1500.0, 2,
                                          startupScheduler),
                 "negative pre-roll frame origin is accepted when marks map to non-negative host time");
-    ok &= check(startupAdapter.stats().acceptedMarks > 0
-                    && startupAdapter.stats().invalidMarks > 0,
+    ok &= check(startupAdapter.stats().acceptedMarks == 1
+                    && startupAdapter.stats().invalidMarks == 2,
                 "negative absolute marks are skipped while later valid marks are retained");
 
     if (!ok)
