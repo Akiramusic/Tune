@@ -140,6 +140,15 @@ int main()
     const auto invalidFrame = engine.analyse(tone.data(), tone.size(), sampleRate, 9, 1);
     ok &= check(!invalidFrame.voiced, "non-finite input must be rejected");
 
+    const auto invalidPitchRange = engine.analyse(
+        tone.data(), tone.size(), sampleRate, 9, 1, 0.0f, 50.0f,
+        std::numeric_limits<float>::quiet_NaN(), 1200.0f);
+    ok &= check(!invalidPitchRange.voiced, "non-finite pitch range must be rejected safely");
+    const auto invalidTracking = engine.analyse(
+        tone.data(), tone.size(), sampleRate, 9, 1, 0.0f,
+        std::numeric_limits<float>::infinity(), 55.0f, 1200.0f);
+    ok &= check(!invalidTracking.voiced, "non-finite tracking parameter must be rejected safely");
+
     tone.fill(0.0f);
     const auto silence = engine.analyse(tone.data(), tone.size(), sampleRate, 9, 1);
     ok &= check(!silence.voiced, "silence must not be classified as voiced");
