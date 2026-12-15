@@ -82,7 +82,7 @@ int main()
         harmonicBass.data(), harmonicBass.size(), sampleRate, 9, 1, 0.0f, 50.0f,
         55.0f, 450.0f, 57.0f);
     ok &= check(harmonicBassResult.voiced && std::abs(harmonicBassResult.frequencyHz - 110.0f) < 2.5f,
-                "strong upper harmonics must not force a true A2 down/up octave error");
+                "strong upper harmonics must not pull a true A2 up to A3");
 
     ok &= check(spirit::PitchEngine::frequencyToMidi(440.0f) == 69, "440 Hz to MIDI");
     ok &= check(spirit::PitchEngine::frequencyToMidi(0.0f) == -1, "invalid frequency guard");
