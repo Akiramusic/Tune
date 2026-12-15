@@ -90,3 +90,6 @@ The scheduler currently provides:
 SpiritTune_PsolaSchedulerTests covers upward and downward pitch ratios, overlapping-frame duplicate marks, monotonic source selection, exact block containment, continuous output phase over 80 blocks, period slew, reset/seek handling, latency alignment and bounded queue overflow. The standalone test was compiled with Clang 17 using -Wall -Wextra -Wpedantic -Werror and passed with AddressSanitizer and UndefinedBehaviorSanitizer enabled.
 
 This is still a **scheduler**, not a PSOLA audio renderer: it does not read grains, window them, perform overlap-add, or report latency through RealtimeTuner/JUCE. Signalsmith remains the only active shifter. The next stage is a preallocated grain-history/output ring and a renderer with exact delay-line alignment, then comparative listening and real-vocal regression.
+
+
+The scheduler's period bounds are computed from the prepared host sample rate, not copied from the pitch analyzer's internal 24 kHz domain. This is important because a 110 Hz period occupies about 218 samples at 24 kHz, about 480 samples at 52.8 kHz, and about 1745 samples at 192 kHz. The current range allows synthesis fundamentals from 27.5 Hz through 2.4 kHz, and recommended output-event capacity is calculated from the sample-rate-specific minimum period. Regression coverage includes a 192 kHz host-rate fixture.
