@@ -31,7 +31,25 @@ enum class PsolaMarkRejectReason : std::uint8_t {
     excessiveResidualJitter,
     detectorDisagreement,
     timelineDiscontinuity,
-    polarityChange
+    polarityChange,
+    lowConfidence
+};
+
+struct PsolaMarkQualityStats {
+    std::uint64_t acceptedFrames = 0;
+    std::uint64_t notPrepared = 0;
+    std::uint64_t unvoicedFrames = 0;
+    std::uint64_t invalidFrames = 0;
+    std::uint64_t insufficientMarks = 0;
+    std::uint64_t weakCorrelation = 0;
+    std::uint64_t invalidPeriods = 0;
+    std::uint64_t excessiveCycleSteps = 0;
+    std::uint64_t excessivePeriodSpread = 0;
+    std::uint64_t excessiveResidualJitter = 0;
+    std::uint64_t detectorDisagreements = 0;
+    std::uint64_t timelineDiscontinuities = 0;
+    std::uint64_t polarityChanges = 0;
+    std::uint64_t lowConfidenceFrames = 0;
 };
 
 struct PsolaMarkQuality {
@@ -294,7 +312,7 @@ public:
         result.accepted = result.confidence >= minimumAcceptedConfidence;
         result.rejection = result.accepted
             ? PsolaMarkRejectReason::none
-            : PsolaMarkRejectReason::excessiveResidualJitter;
+            : PsolaMarkRejectReason::lowConfidence;
         if (result.accepted)
             ++stats_.acceptedFrames;
         else
