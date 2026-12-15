@@ -222,3 +222,11 @@ The independent Clang 18 sanitizer workflow now builds and runs twelve executabl
 ## Realtime raw-F0 continuity policy
 
 The active `RealtimeTuner` path now calls YIN without feeding the immediately preceding raw MIDI estimate back as an octave prior. A one-frame subharmonic decision can otherwise become the next frame's preferred note and keep subsequent frames locked one octave low. The standalone `PitchEngine` retains its optional prior parameter for controlled use and tests, but a caller should only enable it when the prior has been independently validated. Musical-note hysteresis and the existing pitch-motion tracker remain downstream; they do not bias the raw F0 candidate. The offline vocal-corpus evaluator mirrors this production policy.
+
+## Overlap-anchored PSOLA pitch marks
+
+`PsolaPitchMarkTracker` carries a fractional pitch mark from the last accepted frame into the shared portion of the next frame. The mark is translated through the decimator's host-sample clock and reused as the correlation chain's seed. This avoids choosing a new strongest waveform edge every time the analysis window moves.
+
+The tracker commits only quality-accepted frames and invalidates its phase reference on unvoiced input, malformed input, transport discontinuities, or a rejected frame. The mark-quality gate remains in place: anchoring does not bypass correlation, period, jitter, detector-agreement, or overlap-continuity checks.
+
+This is still an analysis/capture improvement, not an audible PSOLA shifter. Signalsmith remains the production pitch-shifting path until a PSOLA renderer passes offline and realtime audio-quality, latency, formant, onset, and CPU validation.
