@@ -69,6 +69,9 @@ int main() {
             ok &= check(std::abs(event.sourcePeriodBeforeSamples - sourcePeriod) < 0.02
                             && std::abs(event.sourcePeriodAfterSamples - sourcePeriod) < 0.02,
                         "scheduler reports the original adjacent source-mark intervals");
+            ok &= check(event.synthesisPeriodBeforeSamples > 0.0f
+                            && event.synthesisPeriodAfterSamples > 0.0f,
+                        "scheduler reports both adjacent synthesis intervals");
             previousOutput = event.outputMarkSample;
             previousSource = event.sourceMarkSample;
             ++totalEvents;
