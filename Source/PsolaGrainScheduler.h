@@ -90,8 +90,10 @@ public:
         return true;
     }
 
-    // Emits events in [blockStart, blockStart + blockSamples). Use
-    // recommendedEventCapacity() to size the caller's fixed output array.
+    // Emits centres in [blockStart + outputLookAheadSamples,
+    //                   blockStart + outputLookAheadSamples + blockSamples).
+    // Callback continuity is still checked against the unshifted blockStart.
+    // Use recommendedEventCapacity() to size the caller's fixed output array.
     std::size_t scheduleBlock(std::uint64_t blockStart, std::size_t blockSamples,
                               float targetPeriod, PsolaGrainEvent* events,
                               std::size_t capacity,
