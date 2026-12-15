@@ -80,7 +80,7 @@ Source/PsolaGrainScheduler.h adds the next isolated layer. It accepts strictly o
 
 The scheduler currently provides:
 
-- A fixed 512-mark ring buffer with no dynamic allocation, lock or audio dependency. It rejects invalid/out-of-order marks and filters duplicate marks even when they reappear inside overlapping analysis frames.
+- A fixed 512-mark ring buffer with no dynamic allocation, lock or audio dependency. It rejects invalid/out-of-order marks and filters duplicate marks even when they reappear inside overlapping analysis frames. Duplicate detection and nearest-cycle lookup use bounded binary searches over the ordered ring.
 - Nearest-cycle source selection against the source-time corresponding to each output mark. Selection is monotonic, permits reusing a source cycle for upward shifts, and permits skipping source cycles for downward shifts.
 - A continuous absolute synthesis-mark clock across adjacent host blocks. Output events are restricted to the requested block, and non-contiguous callback timelines are detected and re-anchored. A host seek should also reset the upstream pitch-mark tracker before new marks are submitted.
 - A fixed output-sample latency: outputMarkSample is the delayed synthesis timeline, while source lookup uses outputMarkSample minus latencySamples. The nearest source-cycle choice introduces at most approximately half an input period of phase snapping around that declared delay.
