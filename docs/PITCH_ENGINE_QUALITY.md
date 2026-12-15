@@ -119,7 +119,7 @@ The timestamp passed by the caller must identify the **effective time** of the f
 
 The adapter validates complete frames before publishing any marks, preserves fractional positions, rejects non-monotonic/out-of-frame/non-finite marks, and filters duplicate marks across overlapping analysis windows. It supports sample-rate changes through the explicit decimation factor. SpiritTune_PsolaMarkAdapterTests cover 48 kHz/2x and 192 kHz/8x analysis-to-host conversion, overlap deduplication, invalid frames and negative pre-roll handling.
 
-This is still an isolated bridge. It is not called from RealtimeTuner because the exact host-sample timestamp must first be wired to the decimator's output clock, then verified against the FIR's group delay and host transport resets.
+RealtimeTuner now records the absolute host-sample endpoint for every decimated analysis sample and feeds it to PsolaAnalysisClock. The adapter overload consumes that clock directly, including the FIR group-delay correction. RealtimeTuner resets the clock, scheduler and adapter together on host transport discontinuities. Full pitch-mark correlation capture is wired behind SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE, a CMake option that defaults to OFF until callback CPU cost is profiled. The optional capture is analysis-only and does not route PSOLA audio or alter Signalsmith latency.
 
 
 ## Realtime decimator clock integration
