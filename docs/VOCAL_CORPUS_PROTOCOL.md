@@ -86,3 +86,32 @@ private-vocal-corpus/
 ```
 
 Este protocolo prepara la evaluación, pero no constituye un resultado de calidad. Hasta que se prueben grabaciones humanas en distintos registros y articulaciones, Signalsmith debe seguir siendo el único shifter audible y PSOLA debe permanecer aislado.
+
+
+## Evaluador local de WAV
+
+El repositorio incluye `tools/vocal-corpus-eval.cpp`, una herramienta offline que lee el WAV directamente en tu Mac y no sube el audio a GitHub ni a ningún servicio. Compílala sin JUCE ni dependencias externas:
+
+```bash
+clang++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
+  tools/vocal-corpus-eval.cpp Source/PitchEngine.cpp \
+  -o vocal-corpus-eval
+```
+
+Uso:
+
+```bash
+./vocal-corpus-eval take.wav take_reference.csv report.csv 9 minor 50
+```
+
+Los argumentos después del WAV son opcionales: CSV de referencia (o `-`), CSV de reporte por frame (o `-`), tonalidad (0=C … 11=B), escala (`major`, `minor` o `chromatic`) y Tracking (0–100). Ejemplo sin anotaciones:
+
+```bash
+./vocal-corpus-eval take.wav - report.csv
+```
+
+El lector acepta RIFF/WAVE PCM de 16/24/32 bits o IEEE float de 32/64 bits, de 1 a 8 canales y 8–384 kHz. En archivos multicanal selecciona el canal con mayor energía en lugar de promediar canales que podrían cancelarse en fase. La herramienta limita la entrada a 40 millones de muestras decodificadas para mantener acotada la memoria. Aplica el mismo diseño FIR de 63 taps y la misma reducción de frecuencia máxima de 24 kHz que usa el frontend de análisis en tiempo real; analiza ventanas de 1024 muestras con salto de 256.
+
+El CSV de referencia usa las columnas `time_s,reference_f0_hz,voiced,expected_midi`. Los tiempos deben ser estrictamente crecientes; el evaluador asocia cada frame con la anotación más próxima a un máximo de 35 ms. Solo calcula error de F0 cuando ambos señalan voz. El reporte incluye pitch detectado, confianza YIN, nota objetivo, cobertura de anotación, falsos positivos/negativos, errores de octava y error absoluto de F0 en cents (mediana y percentil 95).
+
+**Límite importante:** esta primera versión evalúa seguimiento de F0 y la decisión de nota objetivo del detector. No ejecuta el shifter ni mide la afinación de la señal de audio corregida, formantes o naturalidad. Es una herramienta de diagnóstico del detector para construir la línea base con voces reales, no una prueba automática de que el resultado suene profesional. El WAV y las anotaciones permanecen en tu equipo; conserva la carpeta `private-vocal-corpus/` fuera del repositorio.
