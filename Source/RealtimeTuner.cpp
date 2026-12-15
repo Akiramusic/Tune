@@ -525,9 +525,15 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         const float clampedFormant = std::clamp(formantSemitones + 2.0f * hyperpopAmount, -12.0f, 12.0f);
         smoothedFormantSemitones = clampedFormant
                                  + formantCoefficient * (smoothedFormantSemitones - clampedFormant);
-        if (latestPitch.voiced && latestPitch.frequencyHz > 0.0f)
-            shifter.setFormantBase(latestPitch.frequencyHz / static_cast<float>(sampleRateHz));
-        shifter.setFormantFactor(std::pow(2.0f, smoothedFormantSemitones / 12.0f));
+        // Formant movement is independent from pitch correction: compensate
+        // the transposition first, then apply only the user's intentional
+        // formant shift. Without compensatePitch=true, fast retuning also
+        // moves the vocal resonances and can make the singer sound smaller,
+        // larger, or unnaturally chipmunk-like.
+        shifter.setFormantBase(latestPitch.voiced && latestPitch.frequencyHz > 0.0f
+            ? latestPitch.frequencyHz / static_cast<float>(sampleRateHz)
+            : 0.0f);
+        shifter.setFormantFactor(std::pow(2.0f, smoothedFormantSemitones / 12.0f), true);
 
         for (int channel = 0; channel < channels; ++channel)
         {
