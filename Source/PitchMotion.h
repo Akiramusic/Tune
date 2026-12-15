@@ -173,3 +173,23 @@ private:
     std::size_t count_ = 0;
 };
 }
+
+inline float vocalVoicingCorrectionWeight(float confidence, float tracking,
+                                          bool voiced) noexcept
+{
+    if (voiced)
+        return 1.0f;
+    if (!std::isfinite(confidence) || !std::isfinite(tracking))
+        return 0.0f;
+
+    // PitchEngine uses this same confidence threshold to accept voiced frames.
+    // The lower knee allows a gradual transition for breathy/partially periodic
+    // frames; this is a correction weight, not a probability estimate.
+    const float trackingAmount = std::clamp(tracking, 0.0f, 100.0f) / 100.0f;
+    const float voicedThreshold = 0.88f - 0.28f * trackingAmount;
+    const float unvoicedFloor = std::max(0.0f, voicedThreshold - 0.18f);
+    const float position = std::clamp(
+        (confidence - unvoicedFloor) / std::max(1.0e-6f, voicedThreshold - unvoicedFloor),
+        0.0f, 1.0f);
+    return position * position * (3.0f - 2.0f * position);
+}
