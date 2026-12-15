@@ -46,6 +46,7 @@ The isolated `vocal-psola-render --self-test` checks:
 - A mid-phrase target change from octave-up to unity.
 - A rising portamento with 5 Hz vibrato, measured at multiple output windows after a +7-semitone shift.
 - Dry-signal identity in regions outside a voiced island, with high-frequency consonant-like material.
+- A multi-vowel formant-envelope bank using six separated F1/F2/F3 profiles, three input-F0 regions, and both upward and downward five-semitone shifts. The bank reports each case and mean/maximum envelope RMSE; these are diagnostics, not calibrated perceptual pass thresholds.
 - Grain coverage, scheduler completion, late-grain and unavailable-source safeguards.
 
 These are deterministic synthetic regressions. A passing test validates the tested signal fixtures, not subjective audio quality or performance on every singer.
