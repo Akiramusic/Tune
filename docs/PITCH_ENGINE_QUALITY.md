@@ -230,3 +230,17 @@ The active `RealtimeTuner` path now calls YIN without feeding the immediately pr
 The tracker commits only quality-accepted frames and invalidates its phase reference on unvoiced input, malformed input, transport discontinuities, or a rejected frame. The mark-quality gate remains in place: anchoring does not bypass correlation, period, jitter, detector-agreement, or overlap-continuity checks.
 
 This is still an analysis/capture improvement, not an audible PSOLA shifter. Signalsmith remains the production pitch-shifting path until a PSOLA renderer passes offline and realtime audio-quality, latency, formant, onset, and CPU validation.
+## Experimental offline TD-PSOLA renderer
+
+`tools/vocal-psola-render.cpp` is the first end-to-end offline driver for the existing pitch-mark analyzer, overlap-anchored tracker, quality gate, grain scheduler, and fixed-memory TD-PSOLA renderer. It accepts mono/stereo RIFF/WAVE PCM or IEEE-float audio and writes a same-duration float32 WAV.
+
+Usage:
+
+- `vocal-psola-render input.wav output.wav auto [key 0-11] [major|minor|chromatic] [tracking 0-100]`
+- `vocal-psola-render input.wav output.wav <semitones> [key 0-11] [major|minor|chromatic] [tracking 0-100]`
+
+`auto` uses the pitch detector's stable target-note decision for the selected key/scale and updates the synthesis period along the vocal timeline. A numeric value applies a fixed global transposition and is intended as a controlled shifter baseline. Unvoiced or unsupported areas remain dry where the PSOLA renderer has no valid overlap coverage. The offline delay is trimmed from the output.
+
+The executable is deliberately separate from `RealtimeTuner`: it does not replace Signalsmith, does not change plugin latency, and is not yet a realtime PSOLA mode. Its built-in `--self-test` uses a synthetic pulse-like 220 Hz source and verifies both fixed +12 semitone and auto-target +12 semitone rendering against a 440 Hz reference, minimum grain count/coverage, no late grains, no unavailable-source grains, and bounded event loss. The GitHub Actions regression workflow builds it with Clang 18, warnings-as-errors, AddressSanitizer and UndefinedBehaviorSanitizer and runs that self-test.
+
+**Validation boundary:** the synthetic integration test has passed. The user's private WAV has not yet been run through this C++ executable; the earlier Python mirror analysis is not an audible render. Real-voice evaluation must still measure F0 error, transitions, formants, transients, coverage, clipping and listening quality against Signalsmith before any live activation.
