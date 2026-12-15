@@ -38,6 +38,26 @@ std::array<float, 24> constantPeriods(float period) {
     values.fill(period);
     return values;
 }
+
+spirit::PitchMarkAnalysis slideFrameWindow(
+    const spirit::PitchMarkAnalysis& previous, float hopSamples,
+    float phaseOffsetSamples = 0.0f) {
+    spirit::PitchMarkAnalysis next;
+    next.averageCorrelation = previous.averageCorrelation;
+    next.slopePolarity = previous.slopePolarity;
+    for (std::size_t i = 0; i < previous.count; ++i) {
+        const float shifted = previous.positions[i] - hopSamples + phaseOffsetSamples;
+        if (shifted >= 0.0f && next.count < next.positions.size())
+            next.positions[next.count++] = shifted;
+    }
+    if (next.count >= 2) {
+        next.averagePeriodSamples =
+            (next.positions[next.count - 1] - next.positions[0])
+            / static_cast<float>(next.count - 1);
+        next.valid = true;
+    }
+    return next;
+}
 }
 
 int main() {
@@ -70,6 +90,36 @@ int main() {
                 "real pitch-mark analyzer returns a multi-cycle voiced frame");
     ok &= check(analyzedVoiceQuality.accepted,
                 "quality gate accepts the analyzer's stable harmonic-rich pitch marks");
+
+    // A second gate uses the real 2048-sample frame geometry. A 256-sample
+    // analysis hop means the same physical pitch marks should recur at positions
+    // shifted left by 256 samples inside each next overlapping frame.
+    spirit::PsolaMarkQualityGate phaseGate;
+    ok &= check(phaseGate.prepare(analysisRate, 2, 256, 2048),
+                "phase continuity gate prepares with its analysis-frame length");
+    const auto phaseFrameA = makeFrame(constantPeriods(basePeriod), 17);
+    const auto phaseA = phaseGate.evaluate(phaseFrameA, 220.0f, 10000.0, true);
+    ok &= check(phaseA.accepted,
+                "first frame establishes a phase-continuity reference");
+    const auto phaseFrameB = slideFrameWindow(phaseFrameA, 256.0f);
+    const auto phaseB = phaseGate.evaluate(phaseFrameB, 220.0f, 10512.0, true);
+    ok &= check(phaseB.accepted,
+                "matching marks in the overlapping region maintain phase continuity");
+
+    // Offset the next frame by almost half a cycle without changing its local
+    // periods. Period-only checks would pass this; overlap comparison must reject it.
+    const auto phaseFrameC = slideFrameWindow(
+        phaseFrameB, 256.0f, basePeriod * 0.45f);
+    const auto phaseC = phaseGate.evaluate(phaseFrameC, 220.0f, 11024.0, true);
+    ok &= check(!phaseC.accepted
+                    && phaseC.rejection == spirit::PsolaMarkRejectReason::phaseDiscontinuity,
+                "a same-period frame with the wrong absolute pitch-mark phase is rejected");
+    const auto phaseFrameD = slideFrameWindow(phaseFrameC, 256.0f);
+    const auto phaseD = phaseGate.evaluate(phaseFrameD, 220.0f, 11536.0, true);
+    ok &= check(phaseD.accepted,
+                "phase tracking re-anchors after one rejected frame and then resumes");
+    ok &= check(phaseGate.stats().phaseDiscontinuities == 1,
+                "phase-discontinuity diagnostics count the rejected splice");
 
     spirit::PsolaMarkQualityGate gate;
     ok &= check(!gate.prepare(0.0, 2, 256),
