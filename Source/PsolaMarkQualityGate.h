@@ -98,7 +98,8 @@ public:
 
     void reset() noexcept {
         hasPreviousFrameTimestamp_ = false;
-        previousFrameEndHostSample_ = 0.0;
+        lastTimelineFrameEndHostSample_ = 0.0;
+        previousFrameStartHostSample_ = previousFrameEndHostSample_ = 0.0;
         expectedSlopePolarity_ = 0;
         previousFrameMarkCount_ = 0;
         hasPreviousFrameMarks_ = false;
@@ -124,10 +125,10 @@ public:
         }
 
         if (hasPreviousFrameTimestamp_) {
-            const double delta = frameEndHostSample - previousFrameEndHostSample_;
+            const double delta = frameEndHostSample - lastTimelineFrameEndHostSample_;
             if (delta <= 0.0
                 || std::abs(delta - static_cast<double>(expectedFrameHopHostSamples_)) > 0.75) {
-                previousFrameEndHostSample_ = frameEndHostSample;
+                lastTimelineFrameEndHostSample_ = frameEndHostSample;
                 hasPreviousFrameMarks_ = false;
                 previousFrameMarkCount_ = 0;
                 ++stats_.timelineDiscontinuities;
@@ -135,7 +136,7 @@ public:
                 return result;
             }
         }
-        previousFrameEndHostSample_ = frameEndHostSample;
+        lastTimelineFrameEndHostSample_ = frameEndHostSample;
         hasPreviousFrameTimestamp_ = true;
 
         if (!voiced) {
@@ -477,6 +478,7 @@ private:
     bool prepared_ = false;
     bool hasPreviousFrameTimestamp_ = false;
     double previousFrameEndHostSample_ = 0.0;
+    double lastTimelineFrameEndHostSample_ = 0.0;
     int expectedSlopePolarity_ = 0;
     PsolaMarkQualityStats stats_ {};
 };
