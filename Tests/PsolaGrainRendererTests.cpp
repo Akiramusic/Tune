@@ -13,28 +13,33 @@ bool check(bool condition, const char* message) {
     return condition;
 }
 
-double measureToneAmplitude(const float* samples, std::size_t start,
-                            std::size_t count, double sampleRate,
-                            double frequencyHz) {
-    if (samples == nullptr || count < 4 || !std::isfinite(frequencyHz)
-        || frequencyHz <= 0.0 || start > 16384 || count > 16384 - start)
+double estimatePulseTrainFrequency(const float* samples, std::size_t start,
+                                     std::size_t count, double sampleRate,
+                                     double expectedPeriodSamples) {
+    if (samples == nullptr || count < 4 || start > 16384 || count > 16384 - start
+        || !std::isfinite(expectedPeriodSamples) || expectedPeriodSamples < 4.0)
         return 0.0;
-    double mean = 0.0;
-    for (std::size_t i = 0; i < count; ++i)
-        mean += samples[start + i];
-    mean /= static_cast<double>(count);
 
-    double real = 0.0;
-    double imaginary = 0.0;
-    for (std::size_t i = 0; i < count; ++i) {
-        const double phase = 2.0 * pi * frequencyHz
-            * static_cast<double>(i) / sampleRate;
-        const double value = static_cast<double>(samples[start + i]) - mean;
-        real += value * std::cos(phase);
-        imaginary -= value * std::sin(phase);
+    double firstPeak = 0.0;
+    double lastPeak = 0.0;
+    std::size_t peakCount = 0;
+    const double minimumSpacing = expectedPeriodSamples * 0.55;
+    constexpr float minimumPeak = 0.20f;
+    for (std::size_t i = start + 1; i + 1 < start + count; ++i) {
+        if (samples[i] > minimumPeak && samples[i] >= samples[i - 1]
+            && samples[i] > samples[i + 1]) {
+            const double position = static_cast<double>(i);
+            if (peakCount == 0) {
+                firstPeak = lastPeak = position;
+                ++peakCount;
+            } else if (position - lastPeak >= minimumSpacing) {
+                lastPeak = position;
+                ++peakCount;
+            }
+        }
     }
-    return 2.0 * std::hypot(real, imaginary) / static_cast<double>(count);
-}
+    return peakCount > 1 && lastPeak > firstPeak
+        ? static_cast<double>(peakCount - 1) * sampleRate / (lastPeak - firstPeak) : 0.0;
 }
 
 int main() {
@@ -62,6 +67,18 @@ int main() {
         right[static_cast<std::size_t>(i)] = static_cast<float>(0.32 * std::cos(phase));
     }
     const float* inputPointers[2] { left.data(), right.data() };
+
+    // A narrow periodic excitation models glottal pulses more faithfully than
+    // a single sinusoid for testing cycle repetition and cycle skipping.
+    std::array<float, inputLength> pulseInput {};
+    constexpr double pulseSigma = inputPeriod * 0.055;
+    for (int i = 0; i < inputLength; ++i) {
+        const double relative = (static_cast<double>(i) - firstSourceMark);
+        const double nearestPulse = std::round(relative / inputPeriod);
+        const double distance = relative - nearestPulse * inputPeriod;
+        pulseInput[static_cast<std::size_t>(i)] = static_cast<float>(
+            std::exp(-0.5 * distance * distance / (pulseSigma * pulseSigma)));
+    }
     ok &= check(unityRenderer.pushInputBlock(inputPointers, 2, 0, inputLength),
                 "renderer copies the input block into its fixed history ring");
 
@@ -113,9 +130,9 @@ int main() {
     static spirit::PsolaGrainRenderer octaveRenderer;
     ok &= check(octaveRenderer.prepare(sampleRate, 1, 512.0f),
                 "octave renderer prepares a mono path");
-    const float* monoInput[1] { left.data() };
+    const float* monoInput[1] { pulseInput.data() };
     ok &= check(octaveRenderer.pushInputBlock(monoInput, 1, 0, inputLength),
-                "octave renderer receives the same clean source");
+                "pitch renderer receives a pulse-shaped voiced source");
 
     std::array<spirit::PsolaGrainEvent, 100> octaveEvents {};
     const double firstOutputMark = firstSourceMark + static_cast<double>(latency);
@@ -141,22 +158,21 @@ int main() {
     ok &= check(octaveRenderer.renderOutputBlock(0, static_cast<int>(octaveOutput.size()),
                                                  octaveOutputPointers, 1, octaveCoverage.data()),
                 "octave renderer emits its output timeline");
-    const double octaveComponent = measureToneAmplitude(
-        octaveOutput.data(), 3000, 6000, sampleRate, 440.0);
-    const double sourceComponent = measureToneAmplitude(
-        octaveOutput.data(), 3000, 6000, sampleRate, 220.0);
-    ok &= check(octaveComponent > sourceComponent * 3.0
-                    && octaveComponent > 0.05,
-                "reusing source cycles produces a dominant octave component");
+    const double doubledFrequency = estimatePulseTrainFrequency(
+        octaveOutput.data(), 3000, 6000, sampleRate, synthesisPeriod);
+    const double doubledCents = doubledFrequency > 0.0
+        ? 1200.0 * std::log2(doubledFrequency / 440.0) : 1.0e9;
+    ok &= check(doubledFrequency > 0.0 && std::abs(doubledCents) < 30.0,
+                "reusing source cycles produces the expected octave rise");
     std::size_t octaveCovered = 0;
     for (std::size_t i = 3000; i < 9000; ++i)
         octaveCovered += octaveCoverage[i] > 0.95f ? 1u : 0u;
     ok &= check(octaveCovered > 5000,
                 "overlap-add maintains continuous coverage through the shifted region");
 
-    // A lower synthesis-mark rate forces source-cycle skipping. This checks
-    // grain transport and output coverage only: a pure sine has no glottal pulse
-    // shape, so it is not a valid fixture for claiming natural octave-down quality.
+    // A lower synthesis-mark rate skips alternate source pulses. The narrow
+    // glottal-pulse fixture lets this test measure the output pulse repetition,
+    // unlike a pure sinusoid whose carrier has no discrete closure transient.
     octaveRenderer.reset();
     ok &= check(octaveRenderer.pushInputBlock(monoInput, 1, 0, inputLength),
                 "downward renderer receives a fresh source timeline");
@@ -183,15 +199,12 @@ int main() {
                                                  downwardOutputPointers, 1,
                                                  downwardCoverage.data()),
                 "downward renderer emits its delayed output");
-    double downwardEnergy = 0.0;
-    std::size_t downwardCovered = 0;
-    for (std::size_t i = 3000; i < 9000; ++i) {
-        downwardEnergy += static_cast<double>(downwardOutput[i]) * downwardOutput[i];
-        downwardCovered += downwardCoverage[i] > 0.95f ? 1u : 0u;
-    }
-    ok &= check(std::isfinite(downwardEnergy) && downwardEnergy > 1.0
-                    && downwardCovered > 5000,
-                "downward-cycle skipping produces finite, continuously covered overlap-add");
+    const double halvedFrequency = estimatePulseTrainFrequency(
+        downwardOutput.data(), 3000, 6000, sampleRate, lowerSynthesisPeriod);
+    const double halvedCents = halvedFrequency > 0.0
+        ? 1200.0 * std::log2(halvedFrequency / 110.0) : 1.0e9;
+    ok &= check(halvedFrequency > 0.0 && std::abs(halvedCents) < 30.0,
+                "skipping alternate source pulses produces the octave drop");
 
     // Invalid and late events must be rejected without writing into emitted audio.
     auto invalidEvent = octaveEvents[0];
