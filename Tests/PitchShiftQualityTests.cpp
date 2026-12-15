@@ -586,6 +586,39 @@ int main()
                   << " outputF0=" << sweptF0
                   << " envelopeRmseDb=" << formantFactorErrors[i] << std::endl;
     }
+
+    const float downwardExpectedFrequency = vowelF0
+        * std::pow(2.0f, -shiftSemitones / 12.0f);
+    const auto downwardReference = makeSyntheticVowel(
+        formantRate, downwardExpectedFrequency);
+    std::vector<double> downwardReferenceEnvelope;
+    const bool downwardReferenceValid = spirit::measureHarmonicLogEnvelope(
+        downwardReference, formantRate, metricStart, metricLength,
+        downwardExpectedFrequency, 250.0, 4500.0, 100.0, 180.0,
+        downwardReferenceEnvelope);
+    ok &= check(downwardReferenceValid,
+                "Downward transposition reference envelope is valid");
+    for (const float factor : formantFactorSweep)
+    {
+        const auto swept = render(vowelInput, formantRate, -shiftSemitones,
+            8000.0f, vowelF0, true, factor);
+        const double minimumSweptF0 = downwardExpectedFrequency * 0.90;
+        const double maximumSweptF0 = downwardExpectedFrequency * 1.10;
+        const double sweptF0 = estimateFundamentalByAutocorrelation(
+            swept.samples, formantRate, metricStart, metricLength,
+            minimumSweptF0, maximumSweptF0);
+        std::vector<double> sweptEnvelope;
+        const bool sweptValid = spirit::measureHarmonicLogEnvelope(
+            swept.samples, formantRate, metricStart, metricLength, sweptF0,
+            250.0, 4500.0, 100.0, 180.0, sweptEnvelope);
+        const double errorDb = spirit::harmonicLogEnvelopeRmseDb(
+            downwardReferenceEnvelope, sweptEnvelope);
+        ok &= check(sweptValid && std::isfinite(errorDb),
+                    "Downward formant-factor sweep produces a finite envelope metric");
+        std::cout << "downwardFormantSweep factor=" << factor
+                  << " outputF0=" << sweptF0
+                  << " envelopeRmseDb=" << errorDb << std::endl;
+    }
     auto gainScaledReference = vowelReference;
     for (float& sample : gainScaledReference)
         sample *= 0.37f;
