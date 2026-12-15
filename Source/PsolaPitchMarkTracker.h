@@ -67,14 +67,18 @@ public:
         lastFrameUsedAnchor_ = false;
         if (!prepared_ || samples == nullptr
             || sampleCount != frameLengthAnalysisSamples_
-            || !std::isfinite(frameEndHostSample) || frameEndHostSample < 0.0
-            || !std::isfinite(frequencyHz) || frequencyHz <= 0.0f) {
+            || !std::isfinite(frameEndHostSample) || frameEndHostSample < 0.0) {
             ++stats_.invalidFrames;
             invalidate();
             return {};
         }
 
         if (!voiced) {
+            invalidate();
+            return {};
+        }
+        if (!std::isfinite(frequencyHz) || frequencyHz <= 0.0f) {
+            ++stats_.invalidFrames;
             invalidate();
             return {};
         }
