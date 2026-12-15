@@ -69,7 +69,7 @@ The analyzer is not connected to `RealtimeTuner` and does not change the active 
 
 ### Complementary PSOLA grain windows
 
-`Source/PsolaWindow.h` adds a complementary half-Hann boundary function. The outgoing and incoming weights are bounded in [0, 1] and sum to one across the full normalized crossfade. This establishes the basic unity-gain overlap property before implementing source-grain scheduling and synthesis. The helper is not yet connected to an audio renderer.
+`Source/PsolaWindow.h` adds a complementary half-Hann boundary function. The outgoing and incoming weights are bounded in [0, 1] and sum to one across the full normalized crossfade. This helper remains a standalone boundary-weight invariant; the current renderer uses a normalized cosine window and overlap-weight accumulation of its own.
 
 The quality harness checks the window endpoints, midpoint, the full sweep, clamped positions and non-finite input. This is a mathematical invariant, not a substitute for listening tests: real PSOLA grains can still produce phase cancellation when pitch marks are inaccurate or source cycles differ.
 
@@ -82,14 +82,14 @@ The scheduler currently provides:
 
 - A fixed 512-mark ring buffer with no dynamic allocation, lock or audio dependency. It rejects invalid/out-of-order marks and filters duplicate marks even when they reappear inside overlapping analysis frames. Duplicate detection and nearest-cycle lookup use bounded binary searches over the ordered ring.
 - Nearest-cycle source selection against the source-time corresponding to each output mark. Selection is monotonic, permits reusing a source cycle for upward shifts, and permits skipping source cycles for downward shifts.
-- A continuous absolute synthesis-mark clock across adjacent host blocks. Output events are restricted to the requested block, and non-contiguous callback timelines are detected and re-anchored. A host seek should also reset the upstream pitch-mark tracker before new marks are submitted.
+- A continuous absolute synthesis-mark clock across adjacent host blocks. An optional output-centre look-ahead moves events into a future interval while callback continuity is still measured against the current block; non-contiguous callback timelines are detected and re-anchored. A host seek should also reset the upstream pitch-mark tracker before new marks are submitted.
 - A fixed output-sample latency: outputMarkSample is the delayed synthesis timeline, while source lookup uses outputMarkSample minus latencySamples. The nearest source-cycle choice introduces at most approximately half an input period of phase snapping around that declared delay.
 - A future-mark support check before scheduling, a bounded 15% per-grain synthesis-period slew, local input-period measurement around the selected mark, and counters for invalid marks, duplicates, late marks, overflow and timeline jumps.
 - A latency helper that adds analysis look-ahead, twice the maximum grain half-window and the scheduler's nearest-mark future-support allowance (exposed by futureMarkSupportSamples). hasSufficientLatency() checks the configured fixed delay against that sum. All terms must be expressed in host-rate samples; the final value must be used by the future renderer and reported to the DAW.
 
 SpiritTune_PsolaSchedulerTests covers upward and downward pitch ratios, overlapping-frame duplicate marks, monotonic source selection, exact block containment, continuous output phase over 80 blocks, period slew, reset/seek handling, latency alignment and bounded queue overflow. The standalone test was compiled with Clang 17 using -Wall -Wextra -Wpedantic -Werror and passed with AddressSanitizer and UndefinedBehaviorSanitizer enabled.
 
-This is still a **scheduler**, not a PSOLA audio renderer: it does not read grains, window them, perform overlap-add, or report latency through RealtimeTuner/JUCE. Signalsmith remains the only active shifter. The next stage is a preallocated grain-history/output ring and a renderer with exact delay-line alignment, then comparative listening and real-vocal regression.
+The scheduler remains a separate timing component and the renderer is still an experimental primitive: neither is connected to RealtimeTuner/JUCE, neither reports host latency, and neither is activated in the audible path. The renderer's tests are synthetic; voiced/unvoiced handoff, asymmetric pitch-mark windows, real-vocal F0 and formant preservation, CPU headroom and live-host latency remain open gates. Signalsmith remains the only active shifter.
 
 
 The scheduler's period bounds are computed from the prepared host sample rate, not copied from the pitch analyzer's internal 24 kHz domain. This is important because a 110 Hz period occupies about 218 samples at 24 kHz, about 480 samples at 52.8 kHz, and about 1745 samples at 192 kHz. The current range allows synthesis fundamentals from 27.5 Hz through 2.4 kHz, and recommended output-event capacity is calculated from the sample-rate-specific minimum period. Regression coverage includes a 192 kHz host-rate fixture.
