@@ -36,6 +36,7 @@ int main() {
     // contiguous host timeline. The 63-tap symmetric FIR represents its output
     // 31 host samples before the causal sample that completed the filter.
     spirit::PsolaAnalysisClock analysisClock;
+    spirit::PsolaPitchMarkAdapter clockAdapter;
     ok &= check(analysisClock.prepare(2, 31),
                 "analysis clock prepares for 2x decimation and 63-tap FIR delay");
     std::uint32_t decimationCounter = 0;
@@ -59,11 +60,11 @@ int main() {
     ok &= check(clockScheduler.prepare(48000.0, 5000),
                 "scheduler prepares for clock-mapped marks");
     const auto clockFrame = makeFrame(200.25f, 420.25f, 640.25f);
-    ok &= check(adapter.pushFrame(clockFrame, 1024, analysisClock, clockScheduler),
+    ok &= check(clockAdapter.pushFrame(clockFrame, 1024, analysisClock, clockScheduler),
                 "adapter accepts marks using RealtimeTuner's effective analysis clock");
     ok &= check(std::abs(clockScheduler.estimatedInputPeriodSamples() - 440.0f) < 0.02f,
                 "clock-based adapter includes decimation factor in source periods");
-    ok &= check(std::abs(adapter.lastPublishedHostSample() - 4202.5) < 1.0e-6,
+    ok &= check(std::abs(clockAdapter.lastPublishedHostSample() - 4202.5) < 1.0e-6,
                 "clock-based frame mapping preserves the exact fractional host position");
 
     spirit::PsolaAnalysisClock discontinuityClock;
