@@ -605,7 +605,12 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
             - 0.85f * std::clamp(smoothedTransientProtection, 0.0f, 1.0f);
         const float outputCorrection = smoothedCorrection
             * smoothedVocalVoicing * articulationWeight;
-        shifter.setTransposeSemitones(outputCorrection);
+        // Signalsmith's tonality limit shifts upper partials by a bounded
+        // frequency offset above this point, preserving more vocal brightness
+        // than a uniform ratio shift. The library normalises this Hz limit by
+        // the host sample rate and balances input/output thresholds internally.
+        const float upperTimbreLimit = 8000.0f / static_cast<float>(sampleRateHz);
+        shifter.setTransposeSemitones(outputCorrection, upperTimbreLimit);
 
         const float clampedFormant = std::clamp(formantSemitones + 2.0f * hyperpopAmount, -12.0f, 12.0f);
         smoothedFormantSemitones = smoothOnePole(
