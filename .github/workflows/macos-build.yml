@@ -15,6 +15,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Report runner architecture
+        run: |
+          echo "Runner architecture: $(uname -m)"
+          sw_vers
+          cmake --version
+
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 
@@ -23,3 +29,53 @@ jobs:
 
       - name: Run pitch regression tests
         run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package AU and VST3 bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          VST3_PATH="$(find build -type d -name '*.vst3' -print -quit)"
+          AU_PATH="$(find build -type d -name '*.component' -print -quit)"
+
+          if [[ -z "$VST3_PATH" ]]; then
+            echo "VST3 bundle was not produced by the build."
+            find build -maxdepth 7 -type d -print | sort
+            exit 1
+          fi
+
+          if [[ -z "$AU_PATH" ]]; then
+            echo "Audio Unit bundle was not produced by the build."
+            find build -maxdepth 7 -type d -print | sort
+            exit 1
+          fi
+
+          ARCH="$(uname -m)"
+          ditto -c -k --sequesterRsrc --keepParent "$VST3_PATH" "dist/SPIRIT-TUNE-VST3-macOS-${ARCH}.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$AU_PATH" "dist/SPIRIT-TUNE-AU-macOS-${ARCH}.zip"
+
+          {
+            echo "SPIRIT TUNE macOS build"
+            echo "Architecture: ${ARCH}"
+            echo "macOS: $(sw_vers -productVersion)"
+            echo "Commit: ${GITHUB_SHA}"
+            echo "VST3 bundle: ${VST3_PATH}"
+            echo "AU bundle: ${AU_PATH}"
+            echo
+            echo "VST3 executable architectures:"
+            find "$VST3_PATH/Contents/MacOS" -type f -maxdepth 1 -exec file {} \;
+            echo
+            echo "AU executable architectures:"
+            find "$AU_PATH/Contents/MacOS" -type f -maxdepth 1 -exec file {} \;
+          } > dist/BUILD-MANIFEST.txt
+
+          ls -lh dist
+
+      - name: Upload installable macOS plugins
+        uses: actions/upload-artifact@v4
+        with:
+          name: spirit-tune-macos-plugins
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
