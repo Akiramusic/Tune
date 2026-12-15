@@ -46,7 +46,7 @@ int main()
         noiseState = 1664525u * noiseState + 1013904223u;
         const float noise = 2.0f * static_cast<float>(
             static_cast<double>(noiseState) / 4294967296.0) - 1.0f;
-        deterministicNoise[i] = 0.38f * noise;
+        deterministicNoise[i] = 0.37f * noise;
         const double time = static_cast<double>(i) / 24000.0;
         noisyA3[i] = static_cast<float>(
             0.5 * std::sin(2.0 * pi * 220.0 * time)) + deterministicNoise[i];
