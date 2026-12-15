@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 namespace spirit
@@ -23,6 +24,23 @@ inline bool ppqRangeContains(double position, double start, double end) noexcept
         && end >= start
         && position >= start - ppqBoundaryTolerance
         && position <= end + ppqBoundaryTolerance;
+}
+
+
+inline bool phraseEditRangeContains(bool ppqAnchored,
+                                    double positionPpq,
+                                    std::uint64_t positionSample,
+                                    double startPpq, double endPpq,
+                                    std::uint64_t startSample,
+                                    std::uint64_t endSample) noexcept
+{
+    // Never degrade a musical edit to its stale sample snapshot when the host
+    // temporarily withholds PPQ/BPM. Legacy edits remain sample anchored.
+    if (ppqAnchored)
+        return ppqRangeContains(positionPpq, startPpq, endPpq);
+
+    return endSample >= startSample
+        && positionSample >= startSample && positionSample <= endSample;
 }
 
 inline double sampleOffsetToPpq(double blockStartPpq, double bpm,
