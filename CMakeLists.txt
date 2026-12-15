@@ -51,6 +51,7 @@ target_sources(SpiritTune PRIVATE
     Source/PitchEngine.cpp
     Source/PitchMotion.h
     Source/VocalTransientGuard.h
+    Source/SignalsmithConfiguration.h
     Source/PitchMarkAnalyzer.h
     Source/PsolaWindow.h
     Source/PsolaGrainScheduler.h
