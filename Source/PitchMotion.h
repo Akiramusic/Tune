@@ -95,7 +95,9 @@ public:
             if (magnitude > minimumStepSemitones)
                 ++recentMovingSegments;
         }
-        const float recentExcursion = std::abs(last - recentFirst);
+        const float recentDelta = last - recentFirst;
+        const float recentExcursion = std::abs(recentDelta);
+        const bool recentMatchesGlideDirection = recentDelta * netDelta > 0.0f;
         const float recentMonotonicity = recentTravel > 1.0e-6f
             ? std::clamp(recentExcursion / recentTravel, 0.0f, 1.0f) : 0.0f;
         const float recentElapsedSeconds = static_cast<float>(recentIntervalCount) * hopSeconds;
@@ -112,7 +114,8 @@ public:
         result.monotonicity = monotonicity;
         result.excursionSemitones = excursion;
 
-        const bool recentDirectionalMotion = recentMovingSegments >= minimumRecentMovingSegments
+        const bool recentDirectionalMotion = recentMatchesGlideDirection
+            && recentMovingSegments >= minimumRecentMovingSegments
             && recentExcursion >= minimumRecentExcursionSemitones
             && recentMonotonicity >= minimumRecentMonotonicity
             && recentSpeed >= minimumRecentSpeedSemitonesPerSecond
