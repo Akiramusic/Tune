@@ -119,12 +119,17 @@ int main() {
                     && polarity.rejection == spirit::PsolaMarkRejectReason::polarityChange,
                 "phase-polarity flips cannot silently splice unrelated waveform edges");
 
-    const auto unvoiced = gate.evaluate(stableFrame, 220.0f, 13584.0, false);
+    const auto polarityReanchored = gate.evaluate(
+        polarityFrame, 220.0f, 13584.0, true);
+    ok &= check(polarityReanchored.accepted,
+                "a new stable phase polarity can resume after the flipped frame was flushed");
+
+    const auto unvoiced = gate.evaluate(stableFrame, 220.0f, 14096.0, false);
     ok &= check(!unvoiced.accepted
                     && unvoiced.rejection == spirit::PsolaMarkRejectReason::unvoiced,
                 "unvoiced frames are excluded from PSOLA without inventing pitch marks");
 
-    const auto resumed = gate.evaluate(stableFrame, 220.0f, 14096.0, true);
+    const auto resumed = gate.evaluate(stableFrame, 220.0f, 14608.0, true);
     ok &= check(resumed.accepted,
                 "the first stable voiced frame after an unvoiced interval can resume cleanly");
 
@@ -150,8 +155,16 @@ int main() {
                     && invalid.rejection == spirit::PsolaMarkRejectReason::invalidFrame,
                 "non-finite marks are rejected before period calculations");
 
+    auto inconsistentSummary = stableFrame;
+    inconsistentSummary.averagePeriodSamples *= 0.70f;
+    const auto inconsistent = gate.evaluate(
+        inconsistentSummary, 220.0f, 18048.0, true);
+    ok &= check(!inconsistent.accepted
+                    && inconsistent.rejection == spirit::PsolaMarkRejectReason::invalidFrame,
+                "frame summary metadata must agree with the actual cycle intervals");
+
     const auto& stats = gate.stats();
-    ok &= check(stats.acceptedFrames >= 5,
+    ok &= check(stats.acceptedFrames >= 6,
                 "quality gate diagnostics count accepted stable and moving frames");
     ok &= check(stats.weakCorrelation == 1 && stats.excessiveCycleSteps == 1
                     && stats.detectorDisagreements == 1 && stats.polarityChanges == 1,
