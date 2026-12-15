@@ -164,9 +164,13 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
     // until its worst-case CPU budget is measured on target hosts.
     if (psolaAnalysisClock.hasTimestamp())
     {
-        const auto marks = PitchMarkAnalyzer::analyse(
-            analysisFrame.data(), analysisFrame.size(),
-            analysisRateHz, latestPitch.frequencyHz);
+        PitchMarkAnalysis marks;
+        if (latestPitch.voiced) {
+            marks = PitchMarkAnalyzer::analyse(
+                analysisFrame.data(), analysisFrame.size(),
+                analysisRateHz, latestPitch.frequencyHz);
+        }
+
         const auto quality = psolaMarkQualityGate.evaluate(
             marks, latestPitch.frequencyHz,
             psolaAnalysisClock.latestEffectiveHostSamplePosition(),
@@ -180,7 +184,7 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
         } else {
             // A rejected/unvoiced frame breaks the experimental pitch-synchronous
             // stream. Do not allow cycles from before the gap to be paired with
-            // new cycles after it.
+            // new cycles after it. Unvoiced frames skip correlation analysis entirely.
             psolaPitchMarkAdapter.reset();
             psolaGrainScheduler.reset();
         }
