@@ -487,22 +487,20 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                 ? std::clamp(humanize, 0.0f, 100.0f) * 0.8f : 0.0f;
         const float humanizeTransitionMs = desiredHumanizeMs > smoothedHumanizeMs
             ? 35.0f : 18.0f;
-        const float humanizeCoefficient = std::exp(
-            -static_cast<float>(chunkSamples)
-            / (static_cast<float>(sampleRateHz) * humanizeTransitionMs * 0.001f));
-        smoothedHumanizeMs = desiredHumanizeMs
-            + humanizeCoefficient * (smoothedHumanizeMs - desiredHumanizeMs);
+        smoothedHumanizeMs = smoothOnePole(
+            smoothedHumanizeMs, desiredHumanizeMs, chunkSamples,
+            sampleRateHz, humanizeTransitionMs);
 
         // Portamento protection attacks quickly while the singer is sliding and
         // releases more gently when the pitch settles. Only automatic correction
         // is attenuated; explicit phrase and per-note edits remain authoritative.
-        const float glideTransitionMs = portamentoProtectionTarget > smoothedPortamentoProtection
+        const float desiredPortamentoProtection = hardTuneMode
+            ? 0.0f : portamentoProtectionTarget;
+        const float glideTransitionMs = desiredPortamentoProtection > smoothedPortamentoProtection
             ? 12.0f : 48.0f;
-        const float glideCoefficient = std::exp(
-            -static_cast<float>(chunkSamples)
-            / (static_cast<float>(sampleRateHz) * glideTransitionMs * 0.001f));
-        smoothedPortamentoProtection = portamentoProtectionTarget
-            + glideCoefficient * (smoothedPortamentoProtection - portamentoProtectionTarget);
+        smoothedPortamentoProtection = smoothOnePole(
+            smoothedPortamentoProtection, desiredPortamentoProtection,
+            chunkSamples, sampleRateHz, glideTransitionMs);
 
         const float effectiveRetuneMs = hardTuneMode ? 0.0f
             : std::clamp(retuneSpeedMs, 0.0f, 100.0f) * hyperpopTightening
@@ -557,20 +555,17 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         }
         else
         {
-            const float timeConstant = effectiveRetuneMs * 0.001f;
-            const float coefficient = std::exp(-static_cast<float>(chunkSamples)
-                                               / (static_cast<float>(sampleRateHz) * timeConstant));
-            smoothedCorrection = requestedCorrection
-                               + coefficient * (smoothedCorrection - requestedCorrection);
+            smoothedCorrection = smoothOnePole(
+                smoothedCorrection, requestedCorrection,
+                chunkSamples, sampleRateHz, effectiveRetuneMs);
         }
 
         shifter.setTransposeSemitones(smoothedCorrection);
 
-        const float formantCoefficient = std::exp(-static_cast<float>(chunkSamples)
-                                                   / (static_cast<float>(sampleRateHz) * 0.02f));
         const float clampedFormant = std::clamp(formantSemitones + 2.0f * hyperpopAmount, -12.0f, 12.0f);
-        smoothedFormantSemitones = clampedFormant
-                                 + formantCoefficient * (smoothedFormantSemitones - clampedFormant);
+        smoothedFormantSemitones = smoothOnePole(
+            smoothedFormantSemitones, clampedFormant,
+            chunkSamples, sampleRateHz, 20.0f);
         // Formant movement is independent from pitch correction: compensate
         // the transposition first, then apply only the user's intentional
         // formant shift. Without compensatePitch=true, fast retuning also
