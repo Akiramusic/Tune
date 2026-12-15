@@ -1,0 +1,223 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+
+namespace spirit {
+struct PsolaGrainEvent {
+    double sourceMarkSample = 0.0;
+    double outputMarkSample = 0.0;
+    float sourcePeriodSamples = 0.0f;
+    float synthesisPeriodSamples = 0.0f;
+    float pitchRatio = 1.0f;
+    std::uint64_t sequence = 0;
+};
+
+struct PsolaGrainSchedulerStats {
+    std::uint64_t acceptedInputMarks = 0, rejectedInputMarks = 0;
+    std::uint64_t duplicateInputMarks = 0, scheduledGrains = 0;
+    std::uint64_t lateSynthesisMarks = 0, queueOverflows = 0;
+    std::uint64_t timelineDiscontinuities = 0;
+};
+
+// Allocation-free scheduling layer for the experimental monophonic PSOLA path.
+// It only schedules grain centres; it does not process audio and is not wired
+// into the active Signalsmith engine.
+class PsolaGrainScheduler final {
+public:
+    static constexpr std::size_t markCapacity = 512;
+    static constexpr float minimumPeriodSamples = 8.0f;
+    static constexpr float maximumPeriodSamples = 512.0f;
+
+    bool prepare(double sampleRate, std::uint32_t latencySamples) noexcept {
+        if (!std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0
+            || latencySamples == 0 || static_cast<double>(latencySamples) > sampleRate * 2.0)
+            return false;
+        sampleRate_ = sampleRate;
+        latencySamples_ = latencySamples;
+        prepared_ = true;
+        reset();
+        return true;
+    }
+
+    void reset() noexcept {
+        head_ = count_ = 0;
+        anchored_ = hasBlockClock_ = false;
+        nextOutput_ = 0.0;
+        synthesisPeriod_ = inputPeriod_ = 0.0f;
+        lastInput_ = lastSelected_ = invalidPosition;
+        expectedBlockStart_ = sequence_ = 0;
+        stats_ = {};
+    }
+
+    // Absolute input-sample positions. Overlapping-frame duplicates are ignored.
+    bool pushInputMark(double position) noexcept {
+        if (!prepared_ || !std::isfinite(position) || position < 0.0) {
+            ++stats_.rejectedInputMarks;
+            return false;
+        }
+        if (lastInput_ != invalidPosition) {
+            const double delta = position - lastInput_;
+            if (std::abs(delta) <= duplicateTolerance || isQueuedDuplicate(position)) {
+                ++stats_.duplicateInputMarks;
+                return false;
+            }
+            if (delta <= 0.0 || delta < minimumPeriodSamples * 0.5
+                || delta > maximumPeriodSamples * 2.0) {
+                ++stats_.rejectedInputMarks;
+                return false;
+            }
+            inputPeriod_ = inputPeriod_ <= 0.0f ? static_cast<float>(delta)
+                : inputPeriod_ + 0.20f * (static_cast<float>(delta) - inputPeriod_);
+        }
+        if (count_ == markCapacity) {
+            popFront();
+            ++stats_.queueOverflows;
+        }
+        marks_[(head_ + count_) % markCapacity] = position;
+        ++count_;
+        lastInput_ = position;
+        ++stats_.acceptedInputMarks;
+        if (!anchored_) {
+            nextOutput_ = position + static_cast<double>(latencySamples_);
+            anchored_ = true;
+        }
+        return true;
+    }
+
+    // Emits events in [blockStart, blockStart + blockSamples). The caller should
+    // provide capacity >= ceil(blockSamples / 8) + 1 for the full F0 range.
+    std::size_t scheduleBlock(std::uint64_t blockStart, std::size_t blockSamples,
+                              float targetPeriod, PsolaGrainEvent* events,
+                              std::size_t capacity) noexcept {
+        if (!prepared_ || !events || capacity == 0 || blockSamples == 0
+            || !std::isfinite(targetPeriod) || targetPeriod < minimumPeriodSamples
+            || targetPeriod > maximumPeriodSamples
+            || blockSamples > static_cast<std::size_t>(
+                std::numeric_limits<std::uint64_t>::max() - blockStart))
+            return 0;
+        const auto blockEnd = blockStart + static_cast<std::uint64_t>(blockSamples);
+        if (hasBlockClock_ && blockStart != expectedBlockStart_) {
+            ++stats_.timelineDiscontinuities;
+            nextOutput_ = static_cast<double>(blockStart) + latencySamples_;
+            anchored_ = count_ > 0;
+            synthesisPeriod_ = 0.0f;
+            lastSelected_ = invalidPosition;
+        }
+        expectedBlockStart_ = blockEnd;
+        hasBlockClock_ = true;
+        if (!anchored_ || count_ < 2)
+            return 0;
+        if (synthesisPeriod_ <= 0.0f)
+            synthesisPeriod_ = targetPeriod;
+
+        prune(static_cast<double>(blockStart) - latencySamples_);
+        std::size_t late = 0;
+        while (nextOutput_ < static_cast<double>(blockStart) && late < 4096) {
+            nextOutput_ += synthesisPeriod_;
+            ++stats_.lateSynthesisMarks;
+            ++late;
+        }
+        if (nextOutput_ < static_cast<double>(blockStart)) {
+            nextOutput_ = static_cast<double>(blockStart) + latencySamples_;
+            lastSelected_ = invalidPosition;
+        }
+
+        std::size_t written = 0;
+        while (written < capacity && nextOutput_ < static_cast<double>(blockEnd)) {
+            const double sourceTime = nextOutput_ - latencySamples_;
+            const double lookAhead = std::max(2.0, static_cast<double>(inputPeriod_) * 0.55);
+            if (at(count_ - 1) < sourceTime + lookAhead)
+                break; // Wait until both sides of the nearest-mark decision are known.
+            double sourceMark = 0.0;
+            float localSourcePeriod = inputPeriod_;
+            if (!nearestNonDecreasing(sourceTime, sourceMark, localSourcePeriod))
+                break;
+            const float maxStep = std::max(0.20f, synthesisPeriod_ * 0.15f);
+            synthesisPeriod_ += std::clamp(targetPeriod - synthesisPeriod_, -maxStep, maxStep);
+            synthesisPeriod_ = std::clamp(synthesisPeriod_, minimumPeriodSamples, maximumPeriodSamples);
+            auto& event = events[written++];
+            event.sourceMarkSample = sourceMark;
+            event.outputMarkSample = nextOutput_;
+            event.sourcePeriodSamples = localSourcePeriod > 0.0f
+                ? localSourcePeriod : synthesisPeriod_;
+            event.synthesisPeriodSamples = synthesisPeriod_;
+            event.pitchRatio = event.sourcePeriodSamples / synthesisPeriod_;
+            event.sequence = sequence_++;
+            lastSelected_ = sourceMark;
+            ++stats_.scheduledGrains;
+            nextOutput_ += synthesisPeriod_;
+            prune(sourceTime);
+        }
+        return written;
+    }
+
+    std::uint32_t latencySamples() const noexcept { return latencySamples_; }
+    double sampleRate() const noexcept { return sampleRate_; }
+    double nextOutputMarkSample() const noexcept { return nextOutput_; }
+    float estimatedInputPeriodSamples() const noexcept { return inputPeriod_; }
+    const PsolaGrainSchedulerStats& stats() const noexcept { return stats_; }
+    static std::uint32_t requiredLatencySamples(std::uint32_t analysisLookAhead,
+                                                std::uint32_t grainHalfWindow) noexcept {
+        const auto total = static_cast<std::uint64_t>(analysisLookAhead) + grainHalfWindow;
+        return static_cast<std::uint32_t>(std::min<std::uint64_t>(
+            total, std::numeric_limits<std::uint32_t>::max()));
+    }
+
+private:
+    static constexpr double invalidPosition = -1.0;
+    static constexpr double duplicateTolerance = 0.05;
+    double at(std::size_t i) const noexcept { return marks_[(head_ + i) % markCapacity]; }
+    bool isQueuedDuplicate(double position) const noexcept {
+        for (std::size_t i = 0; i < count_; ++i)
+            if (std::abs(at(i) - position) <= duplicateTolerance)
+                return true;
+        return false;
+    }
+    void popFront() noexcept { if (count_) { head_ = (head_ + 1) % markCapacity; --count_; } }
+    void prune(double sourceTime) noexcept {
+        // Keep one predecessor for nearest-cycle selection and all future marks.
+        while (count_ > 2 && at(1) <= sourceTime) popFront();
+    }
+    bool nearestNonDecreasing(double sourceTime, double& selected,
+                              float& localPeriod) const noexcept {
+        if (!count_ || !std::isfinite(sourceTime)) return false;
+        const double lower = lastSelected_ == invalidPosition
+            ? -std::numeric_limits<double>::infinity() : lastSelected_ - duplicateTolerance;
+        double best = std::numeric_limits<double>::infinity();
+        std::size_t bestIndex = 0;
+        bool found = false;
+        for (std::size_t i = 0; i < count_; ++i) {
+            const double candidate = at(i);
+            if (candidate < lower) continue;
+            const double distance = std::abs(candidate - sourceTime);
+            if (distance < best) { best = distance; selected = candidate; bestIndex = i; found = true; }
+            else if (candidate > sourceTime && distance > best) break;
+        }
+        if (found) {
+            if (bestIndex > 0 && bestIndex + 1 < count_)
+                localPeriod = static_cast<float>(0.5 * (at(bestIndex + 1) - at(bestIndex - 1)));
+            else if (bestIndex + 1 < count_)
+                localPeriod = static_cast<float>(at(bestIndex + 1) - at(bestIndex));
+            else if (bestIndex > 0)
+                localPeriod = static_cast<float>(at(bestIndex) - at(bestIndex - 1));
+        }
+        return found;
+    }
+
+    double sampleRate_ = 44100.0;
+    std::uint32_t latencySamples_ = 0;
+    bool prepared_ = false;
+    std::array<double, markCapacity> marks_ {};
+    std::size_t head_ = 0, count_ = 0;
+    bool anchored_ = false, hasBlockClock_ = false;
+    double nextOutput_ = 0.0;
+    float synthesisPeriod_ = 0.0f, inputPeriod_ = 0.0f;
+    double lastInput_ = invalidPosition, lastSelected_ = invalidPosition;
+    std::uint64_t expectedBlockStart_ = 0, sequence_ = 0;
+    PsolaGrainSchedulerStats stats_ {};
+};
+} // namespace spirit
