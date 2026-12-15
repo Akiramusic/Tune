@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <vector>
@@ -678,6 +679,43 @@ bool runSelfTest(std::string& error)
     const double unityCentsError = unityFrequency > 0.0
         ? std::abs(1200.0 * std::log2(unityFrequency / 220.0)) : 1.0e9;
 
+    // End-to-end stereo regression: render both channels from the same marks
+    // while preserving their independent gain relationship and channel count.
+    std::vector<float> stereoSource(frames * 2u, 0.0f);
+    for (std::size_t i = 0; i < frames; ++i)
+    {
+        stereoSource[i * 2u] = 0.25f * source[i];
+        stereoSource[i * 2u + 1u] = 0.65f * source[i];
+    }
+    std::vector<float> stereoOutput;
+    PsolaRenderStats stereoStats;
+    if (!renderPsolaOffline(stereoSource, frames, 2, sampleRate, { segment },
+                            5.0f, false, stereoOutput, stereoStats, error))
+        return false;
+
+    std::vector<float> stereoRight(frames, 0.0f);
+    double stereoLeftEnergy = 0.0;
+    double stereoRightEnergy = 0.0;
+    for (std::size_t i = 5000u; i < 40000u; ++i)
+    {
+        const double left = stereoOutput[i * 2u];
+        const double right = stereoOutput[i * 2u + 1u];
+        stereoRight[i] = static_cast<float>(right);
+        stereoLeftEnergy += left * left;
+        stereoRightEnergy += right * right;
+    }
+    const double stereoLevelRatio = stereoLeftEnergy > 1.0e-12
+        ? std::sqrt(stereoRightEnergy / stereoLeftEnergy) : 0.0;
+    const double stereoLevelRatioError = std::abs(stereoLevelRatio / 2.6 - 1.0);
+    const auto stereoPeriod = estimatePeriodByAutocorrelation(
+        stereoRight, 6000u, 38000u, 120, 190);
+    const double stereoFrequency = stereoPeriod > 0.0
+        ? sampleRate / stereoPeriod : 0.0;
+    const double stereoExpectedFrequency = 220.0 * std::pow(2.0, 5.0 / 12.0);
+    const double stereoCentsError = stereoFrequency > 0.0
+        ? std::abs(1200.0 * std::log2(stereoFrequency / stereoExpectedFrequency))
+        : 1.0e9;
+
     std::vector<float> output;
     PsolaRenderStats fixedStats;
     if (!renderPsolaOffline(source, frames, 1, sampleRate, { segment },
@@ -865,6 +903,9 @@ bool runSelfTest(std::string& error)
 
     if (!passesQualityChecks(unityStats, unityCentsError)
         || unityNrmse > 0.03
+        || stereoOutput.size() != stereoSource.size()
+        || !passesQualityChecks(stereoStats, stereoCentsError)
+        || stereoLevelRatioError > 0.02
         || !passesQualityChecks(fixedStats, fixedCentsError)
         || !passesQualityChecks(autoStats, autoCentsError)
         || !passesQualityChecks(transitionStats, std::max(earlyCentsError, lateCentsError))
@@ -880,6 +921,10 @@ bool runSelfTest(std::string& error)
         message << "PSOLA offline self-test failed: unity_hz=" << unityFrequency
                 << " unity_cents_error=" << unityCentsError
                 << " unity_nrmse=" << unityNrmse
+                << " stereo_hz=" << stereoFrequency
+                << " stereo_cents_error=" << stereoCentsError
+                << " stereo_level_ratio=" << stereoLevelRatio
+                << " stereo_level_ratio_error=" << stereoLevelRatioError
                 << " fixed_hz=" << fixedFrequency
                 << " fixed_cents_error=" << fixedCentsError
                 << " auto_hz=" << autoFrequency
