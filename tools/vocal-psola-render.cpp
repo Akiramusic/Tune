@@ -27,6 +27,7 @@ constexpr std::size_t maximumChannels = 2;
 struct MarkSegment
 {
     std::vector<double> marks;
+    std::vector<float> correctionSemitones;
 };
 
 bool parseScale(const std::string& value, int& scale)
@@ -92,6 +93,7 @@ bool collectPitchMarkSegments(const WavAudio& audio, int key, int scale,
 
     MarkSegment active;
     bool hasActiveSegment = false;
+    float activeTargetNote = -1.0f;
     const auto closeSegment = [&]()
     {
         if (hasActiveSegment && active.marks.size() >= 3)
@@ -122,6 +124,7 @@ bool collectPitchMarkSegments(const WavAudio& audio, int key, int scale,
         if (!quality.accepted)
         {
             tracker.invalidate();
+            activeTargetNote = -1.0f;
             closeSegment();
             continue;
         }
@@ -135,6 +138,11 @@ bool collectPitchMarkSegments(const WavAudio& audio, int key, int scale,
             hasActiveSegment = true;
         }
 
+        const float stableTargetNote = PitchEngine::stabilizeTargetNote(
+            activeTargetNote, pitch.quantizedMidiNote, pitch.midiNote);
+        activeTargetNote = stableTargetNote;
+        const float frameCorrection = std::clamp(
+            stableTargetNote - pitch.midiNote, -12.0f, 12.0f);
         const double frameStartHostSample = frameEndHostSample
             - static_cast<double>(frameSize - 1) * factor;
         for (std::size_t i = 0; i < marks.count; ++i)
@@ -146,7 +154,10 @@ bool collectPitchMarkSegments(const WavAudio& audio, int key, int scale,
                 continue;
             if (active.marks.empty()
                 || hostPosition > active.marks.back() + 0.05)
+            {
                 active.marks.push_back(hostPosition);
+                active.correctionSemitones.push_back(frameCorrection);
+            }
         }
     }
 
@@ -167,7 +178,7 @@ bool collectPitchMarkSegments(const WavAudio& audio, int key, int scale,
 bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
                         int channels, double sampleRate,
                         const std::vector<MarkSegment>& segments,
-                        float transposeSemitones,
+                        float transposeSemitones, bool autoTune,
                         std::vector<float>& output,
                         PsolaRenderStats& stats,
                         std::string& error)
@@ -190,6 +201,11 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
     {
         if (segment.marks.size() < 3)
             continue;
+        if (autoTune && segment.correctionSemitones.size() != segment.marks.size())
+        {
+            error = "auto-tune correction metadata does not match pitch marks";
+            return false;
+        }
         totalMarks += segment.marks.size();
         for (std::size_t i = 1; i < segment.marks.size(); ++i)
         {
@@ -239,6 +255,7 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
 
         scheduler.reset();
         std::size_t nextMark = 0;
+        std::size_t targetMarkIndex = 0;
         const double firstEventCentre = segment.marks.front() + latency;
         const double requestedStart = std::max(
             0.0, firstEventCentre - static_cast<double>(lookAhead) - renderBlockSize);
@@ -260,8 +277,20 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
             float inputPeriod = scheduler.estimatedInputPeriodSamples();
             if (!std::isfinite(inputPeriod) || inputPeriod <= 0.0f)
                 inputPeriod = static_cast<float>(segment.marks[1] - segment.marks[0]);
+            double correction = static_cast<double>(transposeSemitones);
+            if (autoTune)
+            {
+                const double sourceCursor = scheduler.nextOutputMarkSample() - latency;
+                while (targetMarkIndex + 1 < segment.marks.size()
+                       && segment.marks[targetMarkIndex + 1] <= sourceCursor)
+                    ++targetMarkIndex;
+                correction = std::clamp(
+                    static_cast<double>(segment.correctionSemitones[targetMarkIndex]),
+                    -12.0, 12.0);
+            }
+            const double localPitchRatio = std::pow(2.0, correction / 12.0);
             const float targetPeriod = static_cast<float>(
-                std::clamp(static_cast<double>(inputPeriod) / pitchRatio,
+                std::clamp(static_cast<double>(inputPeriod) / localPitchRatio,
                            sampleRate / 2400.0, sampleRate / 27.5));
 
             const auto written = scheduler.scheduleBlock(
@@ -612,7 +641,7 @@ bool runSelfTest(std::string& error)
     std::vector<float> output;
     PsolaRenderStats stats;
     if (!renderPsolaOffline(source, frames, 1, sampleRate, { segment },
-                            12.0f, output, stats, error))
+                            12.0f, false, output, stats, error))
         return false;
 
     const auto measuredPeriod = estimatePeriodByAutocorrelation(
@@ -667,7 +696,7 @@ int main(int argc, char** argv)
     {
         std::cout
             << "SPIRIT TUNE offline TD-PSOLA renderer (experimental)\n"
-            << "Usage: vocal-psola-render input.wav output.wav semitones "
+            << "Usage: vocal-psola-render input.wav output.wav auto|semitones "
                "[key 0-11] [major|minor|chromatic] [tracking 0-100]\n"
             << "Input: RIFF/WAVE PCM16/24/32 or IEEE float32/64, mono or stereo, 8–384 kHz.\n"
             << "Output: latency-trimmed IEEE float32 WAV, original duration and channel count.\n"
@@ -682,12 +711,14 @@ int main(int argc, char** argv)
     }
 
     float semitones = 0.0f;
+    bool autoTune = std::string(argv[3]) == "auto";
     int key = 0;
     int scale = 2;
     float tracking = 50.0f;
     try
     {
-        semitones = std::stof(argv[3]);
+        if (!autoTune)
+            semitones = std::stof(argv[3]);
         if (argc > 4)
         {
             key = std::stoi(argv[4]);
@@ -747,7 +778,7 @@ int main(int argc, char** argv)
             / static_cast<double>(stats.detectedVoicedFrames) : 0.0;
 
     if (!renderPsolaOffline(audio.interleaved, audio.frames, audio.channels,
-                            audio.sampleRate, segments, semitones,
+                            audio.sampleRate, segments, semitones, autoTune,
                             rendered, stats, error))
     {
         std::cerr << "PSOLA render error: " << error << '\n';
@@ -765,6 +796,7 @@ int main(int argc, char** argv)
               << "sample_rate_hz=" << audio.sampleRate << '\n'
               << "channels=" << audio.channels << '\n'
               << "duration_seconds=" << static_cast<double>(audio.frames) / audio.sampleRate << '\n'
+              << "transpose_mode=" << (autoTune ? "key_scale_autotune" : "fixed_semitones") << '\n'
               << "transpose_semitones=" << semitones << '\n'
               << "segments=" << stats.segmentCount << '\n'
               << "mark_count=" << stats.markCount << '\n'
