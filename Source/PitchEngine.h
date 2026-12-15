@@ -25,8 +25,9 @@ public:
     PitchResult analyse(const float* samples, std::size_t count, double sampleRate,
                         int key, int scale, float flexTune = 0.0f, float tracking = 50.0f,
                         float minimumHz = 55.0f, float maximumHz = 1200.0f,
-                        // Optional prior from the previous frame; only resolves
-                        // near-equal octave candidates. Negative disables continuity.
+                        // Optional external octave prior. Supply only a stable,
+                        // independently validated note: a stale one-frame estimate
+                        // can force a valid F0 to its subharmonic. Negative disables it.
                         float preferredMidiNote = -1.0f) noexcept;
 
     static int frequencyToMidi(float frequencyHz) noexcept;
