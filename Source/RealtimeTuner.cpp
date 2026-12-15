@@ -490,11 +490,12 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                 if (!slot.enabled.load(std::memory_order_acquire))
                     continue;
                 const bool slotPpq = slot.hasPpq.load(std::memory_order_relaxed);
-                const bool editMatches = slotPpq && std::isfinite(editProbePpq)
-                    ? ppqRangeContains(editProbePpq, slot.startPpq.load(std::memory_order_relaxed),
-                                      slot.endPpq.load(std::memory_order_relaxed))
-                    : (editProbeSample >= slot.startSample.load(std::memory_order_relaxed)
-                       && editProbeSample <= slot.endSample.load(std::memory_order_relaxed));
+                const bool editMatches = phraseEditRangeContains(
+                    slotPpq, editProbePpq, editProbeSample,
+                    slot.startPpq.load(std::memory_order_relaxed),
+                    slot.endPpq.load(std::memory_order_relaxed),
+                    slot.startSample.load(std::memory_order_relaxed),
+                    slot.endSample.load(std::memory_order_relaxed));
                 if (slot.midiNote.load(std::memory_order_relaxed) == activeMidi && editMatches)
                 {
                     phraseBypassed = slot.bypassed.load(std::memory_order_relaxed);
