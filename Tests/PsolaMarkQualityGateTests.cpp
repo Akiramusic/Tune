@@ -181,7 +181,8 @@ int main() {
                     && tracker.stats().timelineDiscontinuities == 1,
                 "a host timeline jump clears the inherited phase and safely reacquires");
 
-    spirit::PsolaMarkQualityGate gate;    ok &= check(!gate.prepare(0.0, 2, 256),
+    spirit::PsolaMarkQualityGate gate;
+    ok &= check(!gate.prepare(0.0, 2, 256),
                 "quality gate rejects an invalid analysis sample rate");
     ok &= check(gate.prepare(analysisRate, 2, 256),
                 "quality gate prepares for the decimated analysis clock");
