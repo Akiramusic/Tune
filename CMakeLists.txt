@@ -4,6 +4,8 @@ project(SPIRIT_TUNE VERSION 0.1.0 LANGUAGES CXX)
 
 option(SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE
        "Run the experimental pitch-mark analyser inside RealtimeTuner (CPU profiling only)" OFF)
+option(SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_SHADOW
+       "Enable the isolated non-audible PSOLA shadow-evaluation components" OFF)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -59,6 +61,7 @@ target_sources(SpiritTune PRIVATE
     Source/PsolaHybridTransition.h
     Source/PsolaHybridLatency.h
     Source/PsolaHybridPhaseProbe.h
+    Source/PsolaShadowEngine.h
     Source/RealtimeTuner.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -69,6 +72,7 @@ target_compile_definitions(SpiritTune PUBLIC
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
     SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE=$<BOOL:${SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE}>
+    SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_SHADOW=$<BOOL:${SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_SHADOW}>
 )
 
 target_link_libraries(SpiritTune PRIVATE
@@ -163,6 +167,15 @@ if(BUILD_TESTING)
     )
     target_compile_features(SpiritTune_PsolaHybridPhaseProbeTests PRIVATE cxx_std_17)
     add_test(NAME SpiritTune_PsolaHybridPhaseProbeTests COMMAND SpiritTune_PsolaHybridPhaseProbeTests)
+
+    add_executable(SpiritTune_PsolaShadowEngineTests
+        Tests/PsolaShadowEngineTests.cpp
+        Source/PsolaShadowEngine.h
+        Source/PsolaGrainRenderer.h
+        Source/PsolaGrainScheduler.h
+    )
+    target_compile_features(SpiritTune_PsolaShadowEngineTests PRIVATE cxx_std_17)
+    add_test(NAME SpiritTune_PsolaShadowEngineTests COMMAND SpiritTune_PsolaShadowEngineTests)
 
     add_executable(SpiritTune_PsolaMarkAdapterTests
         Tests/PsolaPitchMarkAdapterTests.cpp
