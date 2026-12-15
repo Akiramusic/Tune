@@ -123,6 +123,7 @@ if(BUILD_TESTING)
     add_executable(SpiritTune_PsolaMarkAdapterTests
         Tests/PsolaPitchMarkAdapterTests.cpp
         Source/PsolaPitchMarkAdapter.h
+        Source/PsolaAnalysisClock.h
         Source/PsolaGrainScheduler.h
         Source/PitchMarkAnalyzer.h
     )
