@@ -467,7 +467,8 @@ int main()
         compensatedRatio / std::max(referenceRatio, 1.0e-20) - 1.0);
 
     // Compare the complete smoothed harmonic envelope, not just a ratio of
-    // two broad bands. The reference uses the same vowel at the output F0.
+    // two broad bands. Measure each engine at its own observed F0 so a small
+    // pitch-tracking offset is not misreported as a timbral/formant error.
     std::vector<double> referenceEnvelope;
     std::vector<double> plainEnvelope;
     std::vector<double> compensatedEnvelope;
@@ -475,11 +476,12 @@ int main()
         vowelReference, formantRate, metricStart, metricLength, expectedFrequency,
         250.0, 4500.0, 100.0, 180.0, referenceEnvelope);
     const bool plainEnvelopeValid = spirit::measureHarmonicLogEnvelope(
-        vowelPlain.samples, formantRate, metricStart, metricLength, expectedFrequency,
-        250.0, 4500.0, 100.0, 180.0, plainEnvelope);
+        vowelPlain.samples, formantRate, metricStart, metricLength,
+        plainPitch.frequencyHz, 250.0, 4500.0, 100.0, 180.0, plainEnvelope);
     const bool compensatedEnvelopeValid = spirit::measureHarmonicLogEnvelope(
         vowelCompensated.samples, formantRate, metricStart, metricLength,
-        expectedFrequency, 250.0, 4500.0, 100.0, 180.0, compensatedEnvelope);
+        compensatedPitch.frequencyHz, 250.0, 4500.0, 100.0, 180.0,
+        compensatedEnvelope);
     auto gainScaledReference = vowelReference;
     for (float& sample : gainScaledReference)
         sample *= 0.37f;
