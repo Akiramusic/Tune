@@ -85,6 +85,8 @@ void RealtimeTuner::reset() noexcept
     portamentoProtectionTarget = 0.0f;
     smoothedPortamentoProtection = 0.0f;
     smoothedHumanizeMs = 0.0f;
+    vocalVoicingTarget = 0.0f;
+    smoothedVocalVoicing = 0.0f;
     shifter.reset();
 }
 
@@ -119,6 +121,8 @@ void RealtimeTuner::resetPitchTracking() noexcept
     portamentoProtectionTarget = 0.0f;
     smoothedPortamentoProtection = 0.0f;
     smoothedHumanizeMs = 0.0f;
+    vocalVoicingTarget = 0.0f;
+    smoothedVocalVoicing = 0.0f;
 }
 
 void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float tracking,
@@ -131,6 +135,11 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
     latestPitch = detector.analyse(analysisFrame.data(), analysisFrame.size(),
                                    analysisRateHz, key, scale, flexTune, tracking,
                                    minimumHz, maximumHz, lastTrackedMidiNote);
+    // YIN confidence is a periodicity measure, not a probability. Convert it
+    // into a conservative correction weight so noisy/unvoiced consonants are
+    // not transposed as aggressively as sustained periodic vowels.
+    vocalVoicingTarget = vocalVoicingCorrectionWeight(
+        latestPitch.confidence, tracking, latestPitch.voiced);
     if (latestPitch.voiced)
     {
         const auto pitchMotion = pitchMotionTracker.push(
@@ -495,6 +504,15 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         // releases more gently when the pitch settles. Only automatic correction
         // is attenuated; explicit phrase and per-note edits remain authoritative.
         const bool instantTune = hardTuneMode || retuneSpeedMs <= 0.01f;
+        // Reduce pitch transposition on non-periodic material (fricatives,
+        // aspirated consonants and breaths) without a latency-mismatched dry
+        // parallel path. Re-entry is eased to avoid a hard correction edge.
+        const float voicingTransitionMs = vocalVoicingTarget > smoothedVocalVoicing
+            ? (instantTune ? 2.0f : 12.0f) : 4.0f;
+        smoothedVocalVoicing = smoothOnePole(
+            smoothedVocalVoicing, vocalVoicingTarget,
+            chunkSamples, sampleRateHz, voicingTransitionMs);
+
         const float desiredPortamentoProtection = instantTune
             ? 0.0f : portamentoProtectionTarget;
         const float glideTransitionMs = desiredPortamentoProtection > smoothedPortamentoProtection
@@ -547,8 +565,10 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         // scale correction nor manual offsets are applied to that note.
         const float portamentoAwareCorrection = targetCorrection
             * (1.0f - std::clamp(smoothedPortamentoProtection, 0.0f, 0.65f));
+        const float combinedCorrection = portamentoAwareCorrection
+            + manualNoteOffset + phraseOffset;
         const float requestedCorrection = phraseBypassed
-            ? 0.0f : portamentoAwareCorrection + manualNoteOffset + phraseOffset;
+            ? 0.0f : combinedCorrection * smoothedVocalVoicing;
 
         if (effectiveRetuneMs <= 0.01f)
         {
