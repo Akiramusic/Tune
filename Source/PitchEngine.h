@@ -24,7 +24,8 @@ public:
 
     PitchResult analyse(const float* samples, std::size_t count, double sampleRate,
                         int key, int scale, float flexTune = 0.0f, float tracking = 50.0f,
-                        float minimumHz = 55.0f, float maximumHz = 1200.0f) noexcept;
+                        float minimumHz = 55.0f, float maximumHz = 1200.0f,
+                        float preferredMidiNote = -1.0f) noexcept;
 
     static int frequencyToMidi(float frequencyHz) noexcept;
     static float stabilizeTargetNote(float activeTargetNote, int candidateTargetNote,
