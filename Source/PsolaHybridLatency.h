@@ -35,7 +35,7 @@ struct PsolaHybridLatencyPlan {
             || hostSampleRate > 384000.0
             || maximumGrainHalfWindowSamples == 0
             || maximumAllowedOutputLatency == 0
-            || maximumAllowedOutputLatency > PsolaHybridMaximumDelayAlignerSamples)
+            || maximumAllowedOutputLatency > maximumDelayAlignerSamples)
             return false;
 
         const std::uint64_t psolaLatency =
@@ -69,7 +69,6 @@ struct PsolaHybridLatencyPlan {
                 == commonOutputLatencySamples;
     }
 
-    static constexpr std::uint32_t PsolaHybridMaximumDelayAlignerSamples = 65535u;
 };
 
 struct PsolaHybridAlignedSamples {
