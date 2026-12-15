@@ -283,6 +283,7 @@ int main()
     // short bursts at different host rates should produce similar protection.
     std::array<double, 4> transientRates { 44100.0, 48000.0, 96000.0, 192000.0 };
     std::array<float, 4> transientRatePeaks {};
+    std::array<float, 4> transientRateTails {};
     for (std::size_t rateIndex = 0; rateIndex < transientRates.size(); ++rateIndex)
     {
         const double rate = transientRates[rateIndex];
@@ -298,13 +299,19 @@ int main()
                 const double burstTime = static_cast<double>(i - start) / rate;
                 sample = 0.8f * std::sin(2.0 * pi * 5000.0 * burstTime);
             }
+            const float protection = rateGuard.process(sample);
             transientRatePeaks[rateIndex] = std::max(
-                transientRatePeaks[rateIndex], rateGuard.process(sample));
+                transientRatePeaks[rateIndex], protection);
+            transientRateTails[rateIndex] = protection;
         }
     }
-    for (const float peak : transientRatePeaks)
-        ok &= check(peak > 0.90f,
+    for (std::size_t rateIndex = 0; rateIndex < transientRates.size(); ++rateIndex)
+    {
+        ok &= check(transientRatePeaks[rateIndex] > 0.90f,
                     "transient guard detects equivalent short bursts at all host rates");
+        ok &= check(transientRateTails[rateIndex] < 0.01f,
+                    "transient guard releases short bursts at all host rates");
+    }
 
     transientGuard.reset();
     ok &= check(transientGuard.process(std::numeric_limits<float>::quiet_NaN()) == 0.0f,
