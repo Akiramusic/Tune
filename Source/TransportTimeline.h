@@ -10,21 +10,12 @@ namespace spirit
 // quarter-note position. Host PPQ is allowed to be negative during pre-roll.
 // Invalid host tempo/position data is represented by NaN, never a fabricated
 // fallback tempo.
-inline constexpr double ppqBoundaryTolerance = 0.055;
 inline constexpr double ppqIdentityTolerance = 0.025;
 
 inline bool ppqPositionsMatch(double a, double b) noexcept
 {
     return std::isfinite(a) && std::isfinite(b)
         && std::abs(a - b) <= ppqIdentityTolerance;
-}
-
-inline bool ppqRangeContains(double position, double start, double end) noexcept
-{
-    return std::isfinite(position) && std::isfinite(start) && std::isfinite(end)
-        && end >= start
-        && position >= start - ppqBoundaryTolerance
-        && position <= end + ppqBoundaryTolerance;
 }
 
 // Phrase edits use half-open intervals [start, end) in both musical and
