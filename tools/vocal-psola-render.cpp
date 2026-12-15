@@ -667,7 +667,13 @@ double estimatePeriodByAutocorrelation(const std::vector<float>& signal,
 }
 
 std::vector<float> makeSyntheticVowel(std::size_t frames, double sampleRate,
-                                             float fundamentalHz)
+                                             float fundamentalHz,
+                                             double f1Hz = 720.0,
+                                             double f2Hz = 1280.0,
+                                             double f3Hz = 2750.0,
+                                             double f1WidthHz = 145.0,
+                                             double f2WidthHz = 210.0,
+                                             double f3WidthHz = 430.0)
 {
     std::vector<float> result(frames, 0.0f);
     for (std::size_t i = 0; i < frames; ++i) {
@@ -682,9 +688,9 @@ std::vector<float> makeSyntheticVowel(std::size_t frames, double sampleRate,
                 return std::exp(-0.5 * distance * distance);
             };
             const double envelope = 0.012
-                + 0.75 * gaussian(frequency, 720.0, 145.0)
-                + 0.56 * gaussian(frequency, 1280.0, 210.0)
-                + 0.30 * gaussian(frequency, 2750.0, 430.0);
+                + 0.75 * gaussian(frequency, f1Hz, f1WidthHz)
+                + 0.56 * gaussian(frequency, f2Hz, f2WidthHz)
+                + 0.30 * gaussian(frequency, f3Hz, f3WidthHz);
             sample += envelope * std::sin(
                 2.0 * 3.14159265358979323846 * frequency * time + 0.17 * harmonic);
         }
@@ -1001,6 +1007,103 @@ bool runSelfTest(std::string& error)
               << " harmonic_envelope_rmse_db=" << formantEnvelopeRmseDb
               << " envelope_valid=" << (formantReferenceEnvelopeValid
                     && formantPsolaEnvelopeValid) << '\n';
+
+    // A single vowel can make a spectral-envelope result look deceptively
+    // convincing. Exercise several separated F1/F2/F3 configurations and
+    // both transposition directions before treating the 1-vowel probe as
+    // representative. These values remain diagnostics until calibrated
+    // against annotated, isolated human-vocal recordings.
+    struct FormantBankCase
+    {
+        const char* name;
+        double f1;
+        double f2;
+        double f3;
+        double f1Width;
+        double f2Width;
+        double f3Width;
+        float inputF0;
+        float shiftSemitones;
+    };
+    constexpr std::array<FormantBankCase, 6> formantBank {{
+        { "open-low-up", 820.0, 1450.0, 2850.0, 160.0, 230.0, 460.0, 110.0f, 5.0f },
+        { "front-mid-up", 350.0, 2200.0, 3200.0, 100.0, 260.0, 500.0, 220.0f, 5.0f },
+        { "rounded-high-up", 430.0, 950.0, 2450.0, 120.0, 180.0, 420.0, 330.0f, 5.0f },
+        { "open-mid-down", 820.0, 1450.0, 2850.0, 160.0, 230.0, 460.0, 220.0f, -5.0f },
+        { "front-low-down", 350.0, 2200.0, 3200.0, 100.0, 260.0, 500.0, 110.0f, -5.0f },
+        { "rounded-mid-down", 430.0, 950.0, 2450.0, 120.0, 180.0, 420.0, 220.0f, -5.0f }
+    }};
+    std::size_t formantBankValidCount = 0;
+    double formantBankErrorSumDb = 0.0;
+    double formantBankMaximumErrorDb = 0.0;
+    for (const auto& testCase : formantBank)
+    {
+        const auto input = makeSyntheticVowel(
+            frames, formantRate, testCase.inputF0,
+            testCase.f1, testCase.f2, testCase.f3,
+            testCase.f1Width, testCase.f2Width, testCase.f3Width);
+        const double period = formantRate / testCase.inputF0;
+        MarkSegment marks;
+        for (double mark = 12.0;
+             mark < static_cast<double>(frames) - period; mark += period)
+        {
+            marks.marks.push_back(mark);
+            marks.correctionSemitones.push_back(testCase.shiftSemitones);
+        }
+
+        std::vector<float> rendered;
+        PsolaRenderStats renderStats;
+        if (!renderPsolaOffline(input, frames, 1, formantRate, { marks },
+                                testCase.shiftSemitones, false,
+                                rendered, renderStats, error))
+            return false;
+
+        const float outputF0 = testCase.inputF0
+            * std::pow(2.0f, testCase.shiftSemitones / 12.0f);
+        const auto reference = makeSyntheticVowel(
+            frames, formantRate, outputF0,
+            testCase.f1, testCase.f2, testCase.f3,
+            testCase.f1Width, testCase.f2Width, testCase.f3Width);
+        std::vector<double> referenceEnvelope;
+        std::vector<double> renderedEnvelope;
+        const bool referenceValid = spirit::measureHarmonicLogEnvelope(
+            reference, formantRate, formantMetricStart, formantMetricLength,
+            outputF0, 250.0, 4500.0, 100.0, 180.0, referenceEnvelope);
+        const bool renderedValid = spirit::measureHarmonicLogEnvelope(
+            rendered, formantRate, formantMetricStart, formantMetricLength,
+            outputF0, 250.0, 4500.0, 100.0, 180.0, renderedEnvelope);
+        const double errorDb = spirit::harmonicLogEnvelopeRmseDb(
+            referenceEnvelope, renderedEnvelope);
+        const bool valid = referenceValid && renderedValid
+            && renderStats.renderer.renderedGrains >= 20
+            && std::isfinite(errorDb);
+        std::cout << "PSOLA formantBank case=" << testCase.name
+                  << " inputF0=" << testCase.inputF0
+                  << " shiftSemitones=" << testCase.shiftSemitones
+                  << " outputF0=" << outputF0
+                  << " grains=" << renderStats.renderer.renderedGrains
+                  << " coverage=" << renderStats.coverageRatio
+                  << " envelopeRmseDb=" << errorDb
+                  << " valid=" << valid << '\n';
+        if (valid)
+        {
+            ++formantBankValidCount;
+            formantBankErrorSumDb += errorDb;
+            formantBankMaximumErrorDb = std::max(formantBankMaximumErrorDb, errorDb);
+        }
+    }
+    const double formantBankMeanErrorDb = formantBankValidCount > 0
+        ? formantBankErrorSumDb / static_cast<double>(formantBankValidCount)
+        : std::numeric_limits<double>::quiet_NaN();
+    std::cout << "PSOLA formantBankSummary validCases=" << formantBankValidCount
+              << " totalCases=" << formantBank.size()
+              << " meanEnvelopeRmseDb=" << formantBankMeanErrorDb
+              << " maxEnvelopeRmseDb=" << formantBankMaximumErrorDb << '\n';
+    if (formantBankValidCount != formantBank.size())
+    {
+        error = "PSOLA multi-vowel formant diagnostic did not produce every valid case";
+        return false;
+    }
 
     std::vector<float> dynamicOutput;
     PsolaRenderStats dynamicStats;
