@@ -34,8 +34,8 @@ RenderedAudio render(const std::vector<float>& input, double sampleRate,
     // Keep the shifter's analysis window and update interval approximately
     // constant in milliseconds as the host sample rate changes. A fixed 2048
     // sample window shrinks to ~10.7 ms at 192 kHz and loses pitch precision.
-    const int timeScale = std::max(
-        1, static_cast<int>(std::ceil(sampleRate / 48000.0)));
+    const int timeScale = std::clamp(
+        static_cast<int>(std::ceil(sampleRate / 48000.0)), 1, 8);
     shifter.configure(1, 2048 * timeScale, blockSize * timeScale, true);
     shifter.setTransposeSemitones(
         transposeSemitones,
@@ -355,6 +355,10 @@ int main()
                     "Signalsmith vocal-range pitch shift remains accurate across sample rates");
         ok &= check(shifted.reportedLatency > 0,
                     "Signalsmith reports a positive processing latency");
+        const double latencyMilliseconds =
+            1000.0 * static_cast<double>(shifted.reportedLatency) / sampleRate;
+        ok &= check(latencyMilliseconds >= 45.0 && latencyMilliseconds <= 55.0,
+                    "Signalsmith latency remains approximately constant in milliseconds");
     }
 
     // Neutral processing must retain the input pitch, and downward
