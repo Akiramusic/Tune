@@ -18,10 +18,11 @@ bool check(bool condition, const char* message) {
 spirit::PitchMarkAnalysis makeFrame(const std::array<float, 24>& periods,
                                     std::size_t periodCount,
                                     float correlation = 0.96f,
-                                    int polarity = 1) {
+                                    int polarity = 1,
+                                    float seedPosition = 32.25f) {
     spirit::PitchMarkAnalysis frame;
     frame.count = periodCount + 1;
-    frame.positions[0] = 32.25f;
+    frame.positions[0] = seedPosition;
     double total = 0.0;
     for (std::size_t i = 0; i < periodCount; ++i) {
         total += periods[i];
@@ -125,6 +126,37 @@ int main() {
                 "phase tracking re-anchors after one rejected frame and then resumes");
     ok &= check(phaseGate.stats().phaseDiscontinuities == 1,
                 "phase-discontinuity diagnostics count the rejected splice");
+
+    // A mark near the previous frame's right edge may be absent there because
+    // the analyzer's correlation template lacks forward support. It becomes
+    // valid in the next window and must not be misclassified as a phase jump.
+    spirit::PsolaMarkQualityGate supportTailGate;
+    ok &= check(supportTailGate.prepare(analysisRate, 2, 256, 2048),
+                "supported-overlap gate prepares");
+    const auto supportTailFrameA = makeFrame(
+        constantPeriods(basePeriod), 17, 0.96f, 1, 73.0f);
+    const auto supportTailA = supportTailGate.evaluate(
+        supportTailFrameA, 220.0f, 12000.0, true);
+    ok &= check(supportTailA.accepted,
+                "support-tail fixture establishes a stable phase reference");
+    auto supportTailFrameB = slideFrameWindow(supportTailFrameA, 256.0f);
+    if (supportTailFrameB.count < supportTailFrameB.positions.size()) {
+        const float nextPosition = supportTailFrameB.positions[supportTailFrameB.count - 1]
+            + basePeriod;
+        supportTailFrameB.positions[supportTailFrameB.count++] = nextPosition;
+        supportTailFrameB.averagePeriodSamples =
+            (supportTailFrameB.positions[supportTailFrameB.count - 1]
+             - supportTailFrameB.positions[0])
+            / static_cast<float>(supportTailFrameB.count - 1);
+    }
+    const auto supportTailB = supportTailGate.evaluate(
+        supportTailFrameB, 220.0f, 12512.0, true);
+    ok &= check(supportTailB.accepted,
+                "a newly supported edge mark in the overlap is not a false phase jump");
+    ok &= check(supportTailB.overlapCandidateCount >= 3
+                    && supportTailB.overlapMatchRatio > 0.95f
+                    && supportTailGate.stats().phaseDiscontinuities == 0,
+                "only the mutually supportable overlap is used for phase continuity");
 
     // The streaming tracker reuses a certified mark from the shared part of
     // adjacent frames instead of re-seeding on a potentially different edge.
