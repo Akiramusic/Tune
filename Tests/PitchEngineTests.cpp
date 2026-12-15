@@ -1,4 +1,5 @@
 #include "../Source/PitchEngine.h"
+#include "../Source/PitchMotion.h"
 #include "../Source/TransportTimeline.h"
 
 #include <array>
@@ -107,6 +108,61 @@ int main()
                 "first voiced note initializes target immediately");
     ok &= check(spirit::PitchEngine::stabilizeTargetNote(60.0f, -1, 60.0f) == -1.0f,
                 "invalid candidate target is rejected");
+
+    // Portamento analysis should recognize a gradual one-directional glide,
+    // reject oscillating vibrato and abrupt octave-like attacks, and reset on
+    // invalid/unvoiced gaps.
+    constexpr float analysisHopSeconds = 256.0f / 24000.0f;
+    spirit::PitchMotionTracker risingGlide;
+    spirit::PitchMotionAnalysis risingResult;
+    for (int frame = 0; frame < 8; ++frame)
+        risingResult = risingGlide.push(60.0f + 0.10f * static_cast<float>(frame),
+                                        analysisHopSeconds);
+    ok &= check(risingResult.portamento && risingResult.semitonesPerSecond > 8.0f,
+                "gradual ascending pitch movement is recognized as portamento");
+    ok &= check(risingResult.correctionProtection > 0.20f
+                    && risingResult.correctionProtection <= 0.65f,
+                "portamento protection is bounded");
+
+    spirit::PitchMotionTracker fallingGlide;
+    spirit::PitchMotionAnalysis fallingResult;
+    for (int frame = 0; frame < 8; ++frame)
+        fallingResult = fallingGlide.push(64.0f - 0.10f * static_cast<float>(frame),
+                                          analysisHopSeconds);
+    ok &= check(fallingResult.portamento,
+                "gradual descending pitch movement is recognized as portamento");
+
+    spirit::PitchMotionTracker vibratoMotion;
+    spirit::PitchMotionAnalysis vibratoResult;
+    for (int frame = 0; frame < 8; ++frame)
+    {
+        const float phase = static_cast<float>(frame) * 2.0f * static_cast<float>(pi)
+                          * 6.0f * analysisHopSeconds;
+        vibratoResult = vibratoMotion.push(60.0f + 0.22f * std::sin(phase),
+                                           analysisHopSeconds);
+    }
+    ok &= check(!vibratoResult.portamento,
+                "periodic vibrato is not mistaken for a one-directional portamento");
+
+    spirit::PitchMotionTracker abruptAttack;
+    spirit::PitchMotionAnalysis abruptResult;
+    const std::array<float, 8> abruptNotes { 60.0f, 60.0f, 60.0f, 64.0f,
+                                              64.0f, 64.0f, 64.0f, 64.0f };
+    for (const float note : abruptNotes)
+        abruptResult = abruptAttack.push(note, analysisHopSeconds);
+    ok &= check(!abruptResult.portamento,
+                "an abrupt note change is not mistaken for a continuous glide");
+
+    spirit::PitchMotionTracker resetMotion;
+    for (int frame = 0; frame < 4; ++frame)
+        resetMotion.push(60.0f + 0.10f * static_cast<float>(frame), analysisHopSeconds);
+    resetMotion.push(std::numeric_limits<float>::quiet_NaN(), analysisHopSeconds);
+    spirit::PitchMotionAnalysis afterGap;
+    for (int frame = 0; frame < 4; ++frame)
+        afterGap = resetMotion.push(61.0f + 0.10f * static_cast<float>(frame),
+                                    analysisHopSeconds);
+    ok &= check(!afterGap.portamento,
+                "invalid pitch frames reset portamento history");
 
     // Bass-range check at 55 Hz.
     for (std::size_t i = 0; i < tone.size(); ++i)
