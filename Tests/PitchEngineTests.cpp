@@ -124,6 +124,17 @@ int main()
                     && risingResult.correctionProtection <= 0.65f,
                 "portamento protection is bounded");
 
+    spirit::PitchMotionTracker reversingPitch;
+    spirit::PitchMotionAnalysis reversalResult;
+    for (int frame = 0; frame < 12; ++frame)
+        reversalResult = reversingPitch.push(60.0f + 0.10f * static_cast<float>(frame),
+                                             analysisHopSeconds);
+    for (int frame = 0; frame < 4; ++frame)
+        reversalResult = reversingPitch.push(61.1f - 0.10f * static_cast<float>(frame),
+                                             analysisHopSeconds);
+    ok &= check(!reversalResult.portamento,
+                "a recent reversal cannot inherit the previous glide direction");
+
     spirit::PitchMotionTracker fallingGlide;
     spirit::PitchMotionAnalysis fallingResult;
     for (int frame = 0; frame < 16; ++frame)
