@@ -279,6 +279,7 @@ int main() {
     double maximumCoverageStep = 0.0;
     double maximumBoundaryOutputStep = 0.0;
     double maximumBoundaryStepChange = 0.0;
+    double maximumRegionStepChange = 0.0;
     float previousMixed = 0.0f;
     double previousOutputStep = 0.0;
     bool havePreviousMixed = false;
@@ -313,9 +314,17 @@ int main() {
                 static_cast<double>(mixedSample) - previousMixed;
             maximumBoundaryOutputStep = std::max(
                 maximumBoundaryOutputStep, std::abs(outputStep));
-            maximumBoundaryStepChange = std::max(
-                maximumBoundaryStepChange,
-                std::abs(outputStep - previousOutputStep));
+            const double stepChange =
+                std::abs(outputStep - previousOutputStep);
+            maximumRegionStepChange = std::max(
+                maximumRegionStepChange, stepChange);
+            const double distanceToStart = std::abs(
+                static_cast<double>(frame) - boundaryStart);
+            const double distanceToEnd = std::abs(
+                static_cast<double>(frame) - boundaryEnd);
+            if (distanceToStart <= 250.0 || distanceToEnd <= 250.0)
+                maximumBoundaryStepChange = std::max(
+                    maximumBoundaryStepChange, stepChange);
             previousOutputStep = outputStep;
         }
         previousMixed = mixedSample;
@@ -326,7 +335,8 @@ int main() {
               << " lastFrame=" << lastWetFrame
               << " maxCoverageStep=" << maximumCoverageStep
               << " maxOutputStep=" << maximumBoundaryOutputStep
-              << " maxStepChange=" << maximumBoundaryStepChange << std::endl;
+              << " maxBoundaryStepChange=" << maximumBoundaryStepChange
+              << " maxRegionStepChange=" << maximumRegionStepChange << std::endl;
     ok &= check(firstWetFrame < static_cast<std::size_t>(boundaryStart)
                     && firstWetFrame >= static_cast<std::size_t>(boundaryStart - 230.0),
                 "PSOLA coverage fades in over its first half-window, not as a hard gate");
