@@ -46,6 +46,13 @@ public:
         sampleRate_ = sampleRate;
         channelCount_ = channels;
         maximumHalfWindowSamples_ = maximumHalfWindowSamples;
+        constexpr double pi = 3.1415926535897932384626433832795;
+        for (std::size_t i = 0; i < windowTable_.size(); ++i) {
+            const double phase = static_cast<double>(i)
+                / static_cast<double>(windowTable_.size() - 1);
+            windowTable_[i] = static_cast<float>(
+                0.5 * (1.0 + std::cos(pi * (2.0 * phase - 1.0))));
+        }
         prepared_ = true;
         reset();
         return true;
@@ -85,8 +92,7 @@ public:
             slot.sampleTag = absoluteSample;
             slot.generation = generation_;
             for (int channel = 0; channel < channelCount_; ++channel) {
-                const int sourceChannel = channel < suppliedChannels ? channel : 0;
-                float value = input[sourceChannel][i];
+                float value = channel < suppliedChannels ? input[channel][i] : 0.0f;
                 if (!std::isfinite(value)) {
                     value = 0.0f;
                     ++stats_.nonFiniteInputSamples;
@@ -173,8 +179,6 @@ public:
 
         const auto firstSample = static_cast<std::uint64_t>(destinationFirst);
         const auto lastSample = static_cast<std::uint64_t>(destinationLast);
-        constexpr double pi = 3.1415926535897932384626433832795;
-
         for (std::uint64_t destination = firstSample; destination <= lastSample; ++destination) {
             const double offset = static_cast<double>(destination) - event.outputMarkSample;
             const double activeHalfWindow = offset < 0.0
@@ -183,8 +187,7 @@ public:
             if (std::abs(normalized) >= 1.0)
                 continue;
 
-            const float window = static_cast<float>(
-                0.5 * (1.0 + std::cos(pi * normalized)));
+            const float window = windowAt(static_cast<float>(normalized));
             if (window <= 1.0e-7f)
                 continue;
 
@@ -282,6 +285,19 @@ private:
     static constexpr std::uint64_t invalidSample =
         std::numeric_limits<std::uint64_t>::max();
     static constexpr float minimumWeight = 1.0e-6f;
+    static constexpr std::size_t windowTableSize = 2049;
+
+    float windowAt(float normalizedPosition) const noexcept {
+        const float position = std::clamp(normalizedPosition, -1.0f, 1.0f);
+        const float tablePosition = (position + 1.0f) * 0.5f
+            * static_cast<float>(windowTableSize - 1);
+        const auto index = static_cast<std::size_t>(tablePosition);
+        if (index >= windowTableSize - 1)
+            return windowTable_[windowTableSize - 1];
+        const float fraction = tablePosition - static_cast<float>(index);
+        const float first = windowTable_[index];
+        return first + fraction * (windowTable_[index + 1] - first);
+    }
 
     struct InputSlot {
         std::uint64_t sampleTag = invalidSample;
@@ -352,6 +368,7 @@ private:
     float maximumHalfWindowSamples_ = 0.0f;
     bool prepared_ = false;
 
+    std::array<float, windowTableSize> windowTable_ {};
     std::array<InputSlot, ringCapacity> inputRing_ {};
     std::array<OutputSlot, ringCapacity> outputRing_ {};
     std::uint32_t generation_ = 1;
