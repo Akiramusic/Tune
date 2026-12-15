@@ -45,6 +45,7 @@ struct PsolaRenderStats
     std::size_t segmentCount = 0;
     std::size_t scheduledEvents = 0;
     std::size_t eventsNotRendered = 0;
+    std::size_t boundaryEventsSkipped = 0;
     double acceptedFrameRatio = 0.0;
     double coverageRatio = 0.0;
     double peak = 0.0;
@@ -267,7 +268,23 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
                 blockStart, renderBlockSize, targetPeriod,
                 blockEvents.data(), blockEvents.size(), lookAhead);
             for (std::size_t i = 0; i < written; ++i)
-                events.push_back(blockEvents[i]);
+            {
+                const auto& event = blockEvents[i];
+                const double sourceBefore = event.sourcePeriodBeforeSamples > 0.0f
+                    ? event.sourcePeriodBeforeSamples : event.sourcePeriodSamples;
+                const double synthesisBefore = event.synthesisPeriodBeforeSamples > 0.0f
+                    ? event.synthesisPeriodBeforeSamples : event.synthesisPeriodSamples;
+                const double leftWindow = std::min(sourceBefore, synthesisBefore);
+                // There is no real pre-roll before sample zero. Omit only grains
+                // whose required source support would cross that file boundary;
+                // the output mixer naturally retains the dry edge there.
+                if (event.sourceMarkSample - leftWindow < 2.0)
+                {
+                    ++stats.boundaryEventsSkipped;
+                    continue;
+                }
+                events.push_back(event);
+            }
 
             blockStart += renderBlockSize;
         }
@@ -757,6 +774,7 @@ int main(int argc, char** argv)
               << "scheduled_grains=" << stats.scheduledEvents << '\n'
               << "rendered_grains=" << stats.renderer.renderedGrains << '\n'
               << "unrendered_events=" << stats.eventsNotRendered << '\n'
+              << "boundary_events_skipped=" << stats.boundaryEventsSkipped << '\n'
               << "late_grains=" << stats.renderer.lateGrains << '\n'
               << "unavailable_source_grains=" << stats.renderer.unavailableSourceGrains << '\n'
               << "rejected_grains=" << stats.renderer.rejectedGrains << '\n'
