@@ -1,4 +1,4 @@
-#include "PsolaGrainRenderer.h"
+#include "../Source/PsolaGrainRenderer.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
