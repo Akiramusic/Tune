@@ -1,12 +1,14 @@
 #include "PitchEngine.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace spirit
 {
 PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double sampleRate,
                                  int key, int scale, float flexTune, float tracking,
-                                 float minimumHz, float maximumHz) noexcept
+                                 float minimumHz, float maximumHz,
+                                 float preferredMidiNote) noexcept
 {
     PitchResult result;
     if (samples == nullptr || sampleRate < 8000.0 || !std::isfinite(sampleRate))
@@ -92,7 +94,11 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
 
     if (bestLag < 0)
     {
-        float bestValue = yinThreshold;
+        // Keep the best available period candidate when no trough crosses the
+        // adaptive YIN threshold. The independent confidence gate below still
+        // rejects aperiodic noise, while this fallback avoids dropping usable
+        // breathy or moderately noisy voiced frames solely due to one threshold.
+        float bestValue = std::numeric_limits<float>::infinity();
         for (int tau = lowerLag; tau <= upperLag; ++tau)
         {
             const float value = normalizedDifference[static_cast<std::size_t>(tau)];
@@ -106,6 +112,46 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
 
     if (bestLag < 0)
         return result;
+
+    // YIN can return an octave error when a strong partial creates a nearly
+    // equivalent period candidate. If the previous frame strongly supports the
+    // octave alternative, prefer that candidate only when its periodicity is
+    // close to the current best. This is a bounded continuity prior, not a
+    // note lock: clear transitions and poor alternatives remain untouched.
+    if (std::isfinite(preferredMidiNote) && preferredMidiNote >= 0.0f
+        && preferredMidiNote <= 127.0f)
+    {
+        const float bestMidi = 69.0f + 12.0f * std::log2(
+            static_cast<float>(analysisRate) / static_cast<float>(bestLag) / 440.0f);
+        if (std::abs(std::abs(preferredMidiNote - bestMidi) - 12.0f) <= 1.0f)
+        {
+            const int expectedLag = static_cast<int>(std::lround(
+                analysisRate / static_cast<double>(midiToFrequency(preferredMidiNote))));
+            const int searchRadius = std::max(2, static_cast<int>(std::ceil(expectedLag * 0.025)));
+            const int candidateStart = std::max(lowerLag, expectedLag - searchRadius);
+            const int candidateEnd = std::min(upperLag, expectedLag + searchRadius);
+            int candidateLag = -1;
+            float candidatePeriodicity = std::numeric_limits<float>::infinity();
+
+            for (int tau = candidateStart; tau <= candidateEnd; ++tau)
+            {
+                const float value = normalizedDifference[static_cast<std::size_t>(tau)];
+                if (value < candidatePeriodicity)
+                {
+                    candidatePeriodicity = value;
+                    candidateLag = tau;
+                }
+            }
+
+            const float bestPeriodicity = normalizedDifference[static_cast<std::size_t>(bestLag)];
+            constexpr float octaveCandidateSlack = 0.035f;
+            constexpr float maximumOctaveCandidatePeriodicity = 0.40f;
+            if (candidateLag >= 0
+                && candidatePeriodicity <= bestPeriodicity + octaveCandidateSlack
+                && candidatePeriodicity < maximumOctaveCandidatePeriodicity)
+                bestLag = candidateLag;
+        }
+    }
 
     // Parabolic interpolation reduces period quantisation and pitch flutter.
     float refinedLag = static_cast<float>(bestLag);
