@@ -134,7 +134,7 @@ int main()
         for (std::size_t i = 0; i < detectorFrame.size(); ++i)
             detectorFrame[i] = result.interleaved[
                 (probeStart + i) * input.channels + 1u];
-        PitchEngine detector;
+        spirit::PitchEngine detector;
         const auto shifted = detector.analyse(
             detectorFrame.data(), detectorFrame.size(), input.sampleRate,
             0, 2, 0.0f, 50.0f, 55.0f, 1200.0f);
