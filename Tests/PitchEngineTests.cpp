@@ -42,6 +42,21 @@ int main()
     ok &= check(spirit::PitchEngine::quantizeMidi(70, 9, 2) == 70,
                 "Chromatic scale should preserve the note");
 
+    // Scale-note hysteresis must ignore small vibrato excursions around a
+    // boundary, but commit a real transition once the measured pitch crosses it.
+    ok &= check(spirit::PitchEngine::stabilizeTargetNote(60.0f, 61, 60.52f) == 60.0f,
+                "upward boundary jitter must retain the active note");
+    ok &= check(spirit::PitchEngine::stabilizeTargetNote(60.0f, 61, 60.63f) == 61.0f,
+                "upward transition commits beyond the hysteresis band");
+    ok &= check(spirit::PitchEngine::stabilizeTargetNote(61.0f, 60, 60.48f) == 61.0f,
+                "downward boundary jitter must retain the active note");
+    ok &= check(spirit::PitchEngine::stabilizeTargetNote(61.0f, 60, 60.37f) == 60.0f,
+                "downward transition commits beyond the hysteresis band");
+    ok &= check(spirit::PitchEngine::stabilizeTargetNote(-1.0f, 64, 63.8f) == 64.0f,
+                "first voiced note initializes target immediately");
+    ok &= check(spirit::PitchEngine::stabilizeTargetNote(60.0f, -1, 60.0f) == -1.0f,
+                "invalid candidate target is rejected");
+
     // Bass-range check at 55 Hz.
     for (std::size_t i = 0; i < tone.size(); ++i)
         tone[i] = 0.5f * std::sin(2.0 * pi * 55.0 * static_cast<double>(i) / sampleRate);
