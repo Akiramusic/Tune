@@ -27,8 +27,8 @@ inline bool ppqRangeContains(double position, double start, double end) noexcept
         && position <= end + ppqBoundaryTolerance;
 }
 
-// Musical phrase edits use half-open intervals [start, end). This gives
-// adjacent notes one shared boundary without both edits claiming that beat.
+// Phrase edits use half-open intervals [start, end) in both musical and
+// sample time. Adjacent notes share a boundary without double ownership.
 inline bool ppqPhraseContains(double position, double start, double end) noexcept
 {
     return std::isfinite(position) && std::isfinite(start) && std::isfinite(end)
@@ -59,8 +59,8 @@ inline bool phraseEditRangeContains(bool ppqAnchored,
     if (ppqAnchored)
         return ppqPhraseContains(positionPpq, startPpq, endPpq);
 
-    return endSample >= startSample
-        && positionSample >= startSample && positionSample <= endSample;
+    return endSample > startSample
+        && positionSample >= startSample && positionSample < endSample;
 }
 
 inline double sampleOffsetToPpq(double blockStartPpq, double bpm,
