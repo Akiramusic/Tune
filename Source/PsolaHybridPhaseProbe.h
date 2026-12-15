@@ -40,10 +40,12 @@ public:
                  std::uint32_t hopSamples = 128,
                  std::uint32_t goodWindowsToLock = 2,
                  std::uint32_t badWindowsToUnlock = 2,
-                 float minimumCorrelation = 0.55f,
+                 // A 0.90 correlation threshold limits midpoint cancellation
+                 // to about 0.22 dB for equal-level sinusoidal branches.
+                 float minimumCorrelation = 0.90f,
                  float minimumRms = 1.0e-4f,
-                 float minimumLevelRatio = 0.5f,
-                 float maximumLevelRatio = 2.0f) noexcept {
+                 float minimumLevelRatio = 0.90f,
+                 float maximumLevelRatio = 1.10f) noexcept {
         if (!std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0
             || !std::isfinite(windowMilliseconds)
             || windowMilliseconds < 1.0f || windowMilliseconds > 50.0f
