@@ -107,3 +107,16 @@ Source/PsolaGrainRenderer.h adds a separate fixed-memory TD-PSOLA rendering stag
 The scheduler now accepts an output-centre look-ahead offset, keeping the callback clock contiguous while emitting grain centres in a future interval. The renderer must be called in this order: append current input block, schedule centres at least one maximum half-window into the future, render those grains, then read the current output block. A safe renderer delay must cover analysis look-ahead plus **twice** the maximum grain half-window and the scheduler's future-mark support: the first half-window moves each grain centre into the future, while the second ensures the source grain's forward edge has already arrived.
 
 SpiritTune_PsolaRendererTests measure unity-delay waveform transparency, separate stereo channels, pulse-train repetition at 2x and 0.5x pitch, coverage continuity on the upward-shift fixture, invalid/late grain rejection and timeline reset behaviour. These are controlled synthetic checks, not real-vocal validation; voiced/unvoiced transitions, natural formant preservation, breathy/creaky voices and pitch-mark error tolerance remain unproven. These synthetic tests do not certify real-vocal quality or a live JUCE integration.
+
+
+## Experimental analysis-frame to host-mark adapter
+
+Source/PsolaPitchMarkAdapter.h bridges the units used by the pitch-mark analyzer and scheduler. PitchMarkAnalyzer returns fractional positions local to a decimated analysis frame; the scheduler consumes fractional absolute host-rate sample positions. The adapter maps each mark as:
+
+host mark = latest analysis-frame sample's host timestamp - (frame length - 1) × decimation factor + frame-relative mark × decimation factor.
+
+The timestamp passed by the caller must identify the **effective time** of the final filtered analysis sample, including FIR group-delay compensation. The adapter does not guess this timestamp; that is deliberate, because using the current callback end instead of the decimated sample's true time would shift marks and misreport PSOLA latency.
+
+The adapter validates complete frames before publishing any marks, preserves fractional positions, rejects non-monotonic/out-of-frame/non-finite marks, and filters duplicate marks across overlapping analysis windows. It supports sample-rate changes through the explicit decimation factor. SpiritTune_PsolaMarkAdapterTests cover 48 kHz/2x and 192 kHz/8x analysis-to-host conversion, overlap deduplication, invalid frames and negative pre-roll handling.
+
+This is still an isolated bridge. It is not called from RealtimeTuner because the exact host-sample timestamp must first be wired to the decimator's output clock, then verified against the FIR's group delay and host transport resets.
