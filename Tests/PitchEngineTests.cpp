@@ -164,6 +164,23 @@ int main()
     ok &= check(!afterGap.portamento,
                 "invalid pitch frames reset portamento history");
 
+    // One-pole smoothing uses elapsed time, not a fixed per-block coefficient:
+    // equivalent durations at different host rates must produce the same value.
+    const float smoothAt44100 = spirit::smoothOnePole(0.0f, 1.0f, 4410,
+                                                       44100.0, 100.0f);
+    const float smoothAt96000 = spirit::smoothOnePole(0.0f, 1.0f, 9600,
+                                                       96000.0, 100.0f);
+    ok &= check(std::abs(smoothAt44100 - smoothAt96000) < 1.0e-6f,
+                "smoothing time constant is invariant across sample rates");
+    ok &= check(smoothAt44100 > 0.60f && smoothAt44100 < 0.66f,
+                "100 ms one-pole response reaches the expected value");
+    const float smoothRelease = spirit::smoothOnePole(1.0f, 0.0f, 4410,
+                                                       44100.0, 100.0f);
+    ok &= check(smoothRelease > 0.34f && smoothRelease < 0.40f,
+                "one-pole smoothing releases without overshoot");
+    ok &= check(spirit::smoothOnePole(0.25f, 1.0f, 256, 0.0, 20.0f) == 1.0f,
+                "invalid smoothing sample rate safely reaches the target");
+
     // Bass-range check at 55 Hz.
     for (std::size_t i = 0; i < tone.size(); ++i)
         tone[i] = 0.5f * std::sin(2.0 * pi * 55.0 * static_cast<double>(i) / sampleRate);
