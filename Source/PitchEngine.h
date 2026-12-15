@@ -27,6 +27,8 @@ public:
                         float minimumHz = 55.0f, float maximumHz = 1200.0f) noexcept;
 
     static int frequencyToMidi(float frequencyHz) noexcept;
+    static float stabilizeTargetNote(float activeTargetNote, int candidateTargetNote,
+                                     float measuredMidiNote, float hysteresisSemitones = 0.12f) noexcept;
     static float midiToFrequency(float midiNote) noexcept;
     static int quantizeMidi(int midiNote, int key, int scale) noexcept;
 
