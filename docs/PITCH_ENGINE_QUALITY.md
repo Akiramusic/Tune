@@ -66,3 +66,9 @@ Until those gates pass, Signalsmith remains the default shifter. The goal is to 
 - Reject non-finite, insufficient-energy and weakly correlated material.
 
 The analyzer is not connected to `RealtimeTuner` and does not change the active shifter. Its first synthetic test matrix covers a clean 220 Hz tone, a harmonic-rich 110 Hz voice, a 220→240 Hz glide, noise-only input and non-finite samples. Passing these cases is only a foundation; real-vocal pitch marks, creaky voice and voiced/unvoiced boundaries remain unvalidated.
+
+### Complementary PSOLA grain windows
+
+`Source/PsolaWindow.h` adds a complementary half-Hann boundary function. The outgoing and incoming weights are bounded in [0, 1] and sum to one across the full normalized crossfade. This establishes the basic unity-gain overlap property before implementing source-grain scheduling and synthesis. The helper is not yet connected to an audio renderer.
+
+The quality harness checks the window endpoints, midpoint, the full sweep, clamped positions and non-finite input. This is a mathematical invariant, not a substitute for listening tests: real PSOLA grains can still produce phase cancellation when pitch marks are inaccurate or source cycles differ.
