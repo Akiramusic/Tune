@@ -78,4 +78,14 @@ if(BUILD_TESTING)
     )
     target_compile_features(SpiritTune_PitchTests PRIVATE cxx_std_17)
     add_test(NAME SpiritTune_PitchTests COMMAND SpiritTune_PitchTests)
+    add_executable(SpiritTune_ShifterQualityTests
+        Tests/PitchShiftQualityTests.cpp
+        Source/PitchEngine.cpp
+    )
+    target_compile_features(SpiritTune_ShifterQualityTests PRIVATE cxx_std_17)
+    target_include_directories(SpiritTune_ShifterQualityTests PRIVATE
+        ${signalsmith_stretch_SOURCE_DIR}
+    )
+    target_link_libraries(SpiritTune_ShifterQualityTests PRIVATE signalsmith-stretch)
+    add_test(NAME SpiritTune_ShifterQualityTests COMMAND SpiritTune_ShifterQualityTests)
 endif()
