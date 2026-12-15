@@ -138,6 +138,29 @@ int main() {
     ok &= check(skippedInputCycleForDownShift,
                 "downward pitch shift skips source cycles when synthesis marks are sparser");
 
+    // Absolute marks are expressed in host-rate samples, so supported periods
+    // must scale with sample rate rather than assuming a 24 kHz analysis clock.
+    spirit::PsolaGrainScheduler highRateScheduler;
+    constexpr double highRate = 192000.0;
+    constexpr double highRatePeriod = highRate / 110.0;
+    ok &= check(highRateScheduler.prepare(highRate, 6000),
+                "scheduler prepares at 192 kHz");
+    ok &= check(highRateScheduler.maximumPeriodSamples() > 3000.0f,
+                "maximum period scales with host sample rate");
+    ok &= check(highRateScheduler.recommendedEventCapacity(256) >= 1,
+                "event-array capacity is derived from the sample-rate-specific minimum period");
+    for (int i = 0; i < 80; ++i)
+        highRateScheduler.pushInputMark(100.5 + static_cast<double>(i) * highRatePeriod);
+    std::array<spirit::PsolaGrainEvent, 40> highRateEvents {};
+    bool highRateEventFound = false;
+    for (std::uint64_t start = 0; start < 6400; start += 256) {
+        const auto written = highRateScheduler.scheduleBlock(start, 256,
+            static_cast<float>(highRatePeriod * 0.5), highRateEvents.data(), highRateEvents.size());
+        highRateEventFound = highRateEventFound || written > 0;
+    }
+    ok &= check(highRateEventFound,
+                "host-sample-domain marks schedule correctly at 192 kHz");
+
     scheduler.reset();
     for (std::size_t i = 0; i < spirit::PsolaGrainScheduler::markCapacity + 20; ++i)
         scheduler.pushInputMark(100000.0 + static_cast<double>(i) * sourcePeriod);
