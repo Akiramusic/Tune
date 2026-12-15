@@ -137,6 +137,7 @@ public:
 
         if (!analysis.valid || analysis.count > PitchMarkAnalysis::capacity
             || !std::isfinite(analysis.averageCorrelation)
+            || analysis.averageCorrelation < -1.0f || analysis.averageCorrelation > 1.0001f
             || !std::isfinite(analysis.averagePeriodSamples)
             || !std::isfinite(detectorFrequencyHz) || detectorFrequencyHz <= 0.0f
             || analysis.slopePolarity < -1 || analysis.slopePolarity > 1) {
@@ -214,6 +215,8 @@ public:
 
         double maximumStep = 0.0;
         double maximumSpread = 0.0;
+        double minimumMeasuredPeriod = std::numeric_limits<double>::infinity();
+        double maximumMeasuredPeriod = 0.0;
         std::size_t positiveSteps = 0;
         std::size_t negativeSteps = 0;
         std::size_t meaningfulSteps = 0;
@@ -230,10 +233,23 @@ public:
                 ++meaningfulSteps;
             }
         }
-        for (std::size_t i = 0; i < periodCount; ++i)
+        for (std::size_t i = 0; i < periodCount; ++i) {
             maximumSpread = std::max(maximumSpread, std::abs(periods[i] - median) / median);
+            minimumMeasuredPeriod = std::min(minimumMeasuredPeriod, periods[i]);
+            maximumMeasuredPeriod = std::max(maximumMeasuredPeriod, periods[i]);
+        }
         result.maximumCycleStepRatio = static_cast<float>(maximumStep);
-        result.periodExcursionRatio = static_cast<float>(maximumSpread * 2.0);
+        result.periodExcursionRatio = static_cast<float>(
+            (maximumMeasuredPeriod - minimumMeasuredPeriod) / median);
+
+        const double periodSummaryError = std::abs(
+            static_cast<double>(analysis.averagePeriodSamples) - result.meanPeriodSamples)
+            / median;
+        if (!std::isfinite(periodSummaryError) || periodSummaryError > 0.05) {
+            result.rejection = PsolaMarkRejectReason::invalidFrame;
+            ++stats_.invalidFrames;
+            return result;
+        }
 
         if (maximumStep > maximumAllowedCycleStep) {
             result.rejection = PsolaMarkRejectReason::excessiveCycleStep;
@@ -290,13 +306,13 @@ public:
             ? static_cast<double>(std::max(positiveSteps, negativeSteps))
                 / static_cast<double>(meaningfulSteps) : 1.0;
         const bool hasReversals = positiveSteps > 0 && negativeSteps > 0;
-        if (hasReversals && maximumSpread * 2.0 >= minimumVibratoExcursion
+        if (hasReversals && result.periodExcursionRatio >= minimumVibratoExcursion
             && std::abs(totalTrend) < maximumVibratoNetTrend)
             result.motion = PsolaMarkMotion::vibratoLike;
         else if (!hasReversals && std::abs(totalTrend) >= minimumPortamentoTrend
                  && trendConsistency >= minimumTrendConsistency)
             result.motion = PsolaMarkMotion::portamentoLike;
-        else if (hasReversals && maximumSpread * 2.0 >= complexMotionExcursion)
+        else if (hasReversals && result.periodExcursionRatio >= complexMotionExcursion)
             result.motion = PsolaMarkMotion::complex;
 
         const double correlationWeight = std::clamp(
