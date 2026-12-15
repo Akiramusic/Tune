@@ -114,6 +114,20 @@ if(BUILD_TESTING)
     target_link_libraries(SpiritTune_ShifterQualityTests PRIVATE signalsmith-stretch)
     add_test(NAME SpiritTune_ShifterQualityTests COMMAND SpiritTune_ShifterQualityTests)
 
+    add_executable(SpiritTune_VocalCorpusEvaluator
+        tools/vocal-corpus-eval.cpp
+        Source/PitchEngine.cpp
+    )
+    target_compile_features(SpiritTune_VocalCorpusEvaluator PRIVATE cxx_std_17)
+
+    add_executable(SpiritTune_VocalCorpusEvaluatorTests
+        Tests/VocalCorpusEvaluationTests.cpp
+        Source/PitchEngine.cpp
+    )
+    target_compile_features(SpiritTune_VocalCorpusEvaluatorTests PRIVATE cxx_std_17)
+    add_test(NAME SpiritTune_VocalCorpusEvaluatorTests
+             COMMAND SpiritTune_VocalCorpusEvaluatorTests)
+
     add_executable(SpiritTune_PsolaSchedulerTests
         Tests/PsolaGrainSchedulerTests.cpp
         Source/PsolaGrainScheduler.h
