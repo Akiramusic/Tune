@@ -634,38 +634,64 @@ bool runSelfTest(std::string& error)
     }
 
     MarkSegment segment;
-    for (double mark = 12.0; mark < static_cast<double>(frames) - sourcePeriod; mark += sourcePeriod)
+    for (double mark = 12.0; mark < static_cast<double>(frames) - sourcePeriod; mark += sourcePeriod) {
         segment.marks.push_back(mark);
+        segment.correctionSemitones.push_back(12.0f);
+    }
 
     std::vector<float> output;
-    PsolaRenderStats stats;
+    PsolaRenderStats fixedStats;
     if (!renderPsolaOffline(source, frames, 1, sampleRate, { segment },
-                            12.0f, false, output, stats, error))
+                            12.0f, false, output, fixedStats, error))
         return false;
 
-    const auto measuredPeriod = estimatePeriodByAutocorrelation(
+    const auto fixedPeriod = estimatePeriodByAutocorrelation(
         output, 6000, 38000, 70, 130);
-    const double measuredFrequency = measuredPeriod > 0.0
-        ? sampleRate / measuredPeriod : 0.0;
-    const double centsError = measuredFrequency > 0.0
-        ? std::abs(1200.0 * std::log2(measuredFrequency / 440.0)) : 1.0e9;
+    const double fixedFrequency = fixedPeriod > 0.0
+        ? sampleRate / fixedPeriod : 0.0;
+    const double fixedCentsError = fixedFrequency > 0.0
+        ? std::abs(1200.0 * std::log2(fixedFrequency / 440.0)) : 1.0e9;
 
-    if (stats.renderer.renderedGrains < 100
-        || stats.coverageRatio < 0.75
-        || stats.eventsNotRendered > 4
-        || stats.renderer.lateGrains != 0
-        || stats.renderer.unavailableSourceGrains != 0
-        || centsError > 35.0)
+    std::vector<float> autoOutput;
+    PsolaRenderStats autoStats;
+    if (!renderPsolaOffline(source, frames, 1, sampleRate, { segment },
+                            0.0f, true, autoOutput, autoStats, error))
+        return false;
+
+    const auto autoPeriod = estimatePeriodByAutocorrelation(
+        autoOutput, 6000, 38000, 70, 130);
+    const double autoFrequency = autoPeriod > 0.0
+        ? sampleRate / autoPeriod : 0.0;
+    const double autoCentsError = autoFrequency > 0.0
+        ? std::abs(1200.0 * std::log2(autoFrequency / 440.0)) : 1.0e9;
+
+    const auto passesQualityChecks = [](const PsolaRenderStats& stats,
+                                        double centsError) noexcept
+    {
+        return stats.renderer.renderedGrains >= 100
+            && stats.coverageRatio >= 0.75
+            && stats.eventsNotRendered <= 4
+            && stats.renderer.lateGrains == 0
+            && stats.renderer.unavailableSourceGrains == 0
+            && centsError <= 35.0;
+    };
+
+    if (!passesQualityChecks(fixedStats, fixedCentsError)
+        || !passesQualityChecks(autoStats, autoCentsError))
     {
         std::ostringstream message;
-        message << "PSOLA offline self-test failed: grains="
-                << stats.renderer.renderedGrains
-                << " coverage=" << stats.coverageRatio
-                << " events_not_rendered=" << stats.eventsNotRendered
-                << " late=" << stats.renderer.lateGrains
-                << " unavailable=" << stats.renderer.unavailableSourceGrains
-                << " measured_hz=" << measuredFrequency
-                << " cents_error=" << centsError;
+        message << "PSOLA offline self-test failed: fixed_hz=" << fixedFrequency
+                << " fixed_cents_error=" << fixedCentsError
+                << " auto_hz=" << autoFrequency
+                << " auto_cents_error=" << autoCentsError
+                << " fixed_grains=" << fixedStats.renderer.renderedGrains
+                << " auto_grains=" << autoStats.renderer.renderedGrains
+                << " fixed_coverage=" << fixedStats.coverageRatio
+                << " auto_coverage=" << autoStats.coverageRatio
+                << " fixed_late=" << fixedStats.renderer.lateGrains
+                << " auto_late=" << autoStats.renderer.lateGrains
+                << " fixed_unavailable=" << fixedStats.renderer.unavailableSourceGrains
+                << " auto_unavailable=" << autoStats.renderer.unavailableSourceGrains;
         error = message.str();
         return false;
     }
