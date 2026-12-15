@@ -87,6 +87,31 @@ int main()
     ok &= check(harmonicBassResult.voiced && std::abs(harmonicBassResult.frequencyHz - 110.0f) < 2.5f,
                 "strong upper harmonics must not pull a true A2 up to A3");
 
+    // A previous-frame octave prior is fundamentally ambiguous for a periodic
+    // upper-register tone: the same waveform is also periodic at half its F0.
+    // Keep this behaviour explicit so the real-time path does not accidentally
+    // re-enable a self-reinforcing one-frame octave prior.
+    std::array<float, spirit::PitchEngine::windowSize> clearF3 {};
+    for (std::size_t i = 0; i < clearF3.size(); ++i)
+    {
+        const double time = static_cast<double>(i) / 22050.0;
+        clearF3[i] = static_cast<float>(0.8 * std::sin(2.0 * pi * 185.0 * time)
+                                      + 0.3 * std::sin(2.0 * pi * 370.0 * time)
+                                      + 0.2 * std::sin(2.0 * pi * 555.0 * time));
+    }
+    const auto clearF3WithoutPrior = engine.analyse(
+        clearF3.data(), clearF3.size(), 22050.0, 9, 2, 0.0f, 50.0f,
+        55.0f, 1200.0f, -1.0f);
+    const auto staleOctaveDownPrior = engine.analyse(
+        clearF3.data(), clearF3.size(), 22050.0, 9, 2, 0.0f, 50.0f,
+        55.0f, 1200.0f, 42.0f);
+    ok &= check(clearF3WithoutPrior.voiced
+                    && std::abs(clearF3WithoutPrior.frequencyHz - 185.0f) < 2.0f,
+                "frame-local YIN detects the 185 Hz tone at its upper fundamental");
+    ok &= check(staleOctaveDownPrior.voiced
+                    && std::abs(staleOctaveDownPrior.frequencyHz - 92.5f) < 2.0f,
+                "a stale one-octave prior can force the same tone to its subharmonic");
+
     ok &= check(spirit::PitchEngine::frequencyToMidi(440.0f) == 69, "440 Hz to MIDI");
     ok &= check(spirit::PitchEngine::frequencyToMidi(0.0f) == -1, "invalid frequency guard");
     ok &= check(std::abs(spirit::PitchEngine::midiToFrequency(69.0f) - 440.0f) < 0.01f,
