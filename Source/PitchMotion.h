@@ -7,6 +7,25 @@
 
 namespace spirit
 {
+inline float smoothOnePole(float current, float target, int sampleCount,
+                              double sampleRate, float timeConstantMs) noexcept
+{
+    if (!std::isfinite(target))
+        return std::isfinite(current) ? current : 0.0f;
+    if (!std::isfinite(current))
+        current = target;
+    if (sampleCount <= 0)
+        return current;
+    if (!std::isfinite(sampleRate) || sampleRate <= 0.0
+        || !std::isfinite(timeConstantMs) || timeConstantMs <= 0.0f)
+        return target;
+
+    const float coefficient = std::exp(
+        -static_cast<float>(sampleCount)
+        / (static_cast<float>(sampleRate) * timeConstantMs * 0.001f));
+    return target + coefficient * (current - target);
+}
+
 struct PitchMotionAnalysis
 {
     bool portamento = false;
