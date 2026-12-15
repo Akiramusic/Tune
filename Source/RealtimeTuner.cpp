@@ -171,9 +171,19 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
             marks, latestPitch.frequencyHz,
             psolaAnalysisClock.latestEffectiveHostSamplePosition(),
             latestPitch.voiced);
-        if (quality.accepted)
-            psolaPitchMarkAdapter.pushFrame(
-                marks, analysisFrame.size(), psolaAnalysisClock, psolaGrainScheduler);
+        if (quality.accepted) {
+            if (!psolaPitchMarkAdapter.pushFrame(
+                    marks, analysisFrame.size(), psolaAnalysisClock, psolaGrainScheduler)) {
+                psolaPitchMarkAdapter.reset();
+                psolaGrainScheduler.reset();
+            }
+        } else {
+            // A rejected/unvoiced frame breaks the experimental pitch-synchronous
+            // stream. Do not allow cycles from before the gap to be paired with
+            // new cycles after it.
+            psolaPitchMarkAdapter.reset();
+            psolaGrainScheduler.reset();
+        }
     }
 #endif
     // YIN confidence is a periodicity measure, not a probability. Convert it
