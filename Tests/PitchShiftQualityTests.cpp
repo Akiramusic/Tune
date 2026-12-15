@@ -588,7 +588,7 @@ int main()
               << " compensatedF0=" << compensatedRefinedF0
               << " plainEnvelopeRmseDb=" << plainRefinedEnvelopeRmseDb
               << " compensatedEnvelopeRmseDb=" << compensatedRefinedEnvelopeRmseDb
-              << '\\n';
+              << '\n';
     ok &= check(plainPitch.voiced && compensatedPitch.voiced,
                 "Synthetic vowel remains voiced through both formant settings");
     ok &= check(referenceEnvelopeValid && plainEnvelopeValid
