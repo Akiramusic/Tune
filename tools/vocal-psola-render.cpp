@@ -4,6 +4,7 @@
 #include "../Source/PsolaGrainScheduler.h"
 #include "../Source/PsolaMarkQualityGate.h"
 #include "../Source/PsolaPitchMarkTracker.h"
+#include "../Source/HarmonicSpectralEnvelopeMetrics.h"
 
 #include <algorithm>
 #include <array>
@@ -979,11 +980,27 @@ bool runSelfTest(std::string& error)
         formantPsolaF1 / std::max(formantPsolaF2, 1.0e-20);
     const double formantRatioError = std::abs(
         formantPsolaRatio / std::max(formantReferenceRatio, 1.0e-20) - 1.0);
+
+    std::vector<double> formantReferenceEnvelope;
+    std::vector<double> formantPsolaEnvelope;
+    const bool formantReferenceEnvelopeValid = spirit::measureHarmonicLogEnvelope(
+        formantReference, formantRate, formantMetricStart, formantMetricLength,
+        shiftedFormantF0, 250.0, 4500.0, 100.0, 180.0,
+        formantReferenceEnvelope);
+    const bool formantPsolaEnvelopeValid = spirit::measureHarmonicLogEnvelope(
+        formantPsolaOutput, formantRate, formantMetricStart, formantMetricLength,
+        shiftedFormantF0, 250.0, 4500.0, 100.0, 180.0,
+        formantPsolaEnvelope);
+    const double formantEnvelopeRmseDb = spirit::harmonicLogEnvelopeRmseDb(
+        formantReferenceEnvelope, formantPsolaEnvelope);
     std::cout << std::fixed << std::setprecision(6)
               << "PSOLA formant probe input_F1_F2=" << formantInputRatio
               << " reference_output_F1_F2=" << formantReferenceRatio
               << " psola_output_F1_F2=" << formantPsolaRatio
-              << " relative_ratio_error=" << formantRatioError << '\n';
+              << " relative_ratio_error=" << formantRatioError
+              << " harmonic_envelope_rmse_db=" << formantEnvelopeRmseDb
+              << " envelope_valid=" << (formantReferenceEnvelopeValid
+                    && formantPsolaEnvelopeValid) << '\n';
 
     std::vector<float> dynamicOutput;
     PsolaRenderStats dynamicStats;
