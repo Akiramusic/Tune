@@ -140,6 +140,12 @@ int main()
     const auto invalidFrame = engine.analyse(tone.data(), tone.size(), sampleRate, 9, 1);
     ok &= check(!invalidFrame.voiced, "non-finite input must be rejected");
 
+    // Restore a valid voiced frame so the following guards are testing their
+    // parameters rather than being masked by the invalid sample above.
+    for (std::size_t i = 0; i < tone.size(); ++i)
+        tone[i] = 0.5f * std::sin(2.0 * pi * 440.0
+                                 * static_cast<double>(i) / sampleRate);
+
     const auto invalidPitchRange = engine.analyse(
         tone.data(), tone.size(), sampleRate, 9, 1, 0.0f, 50.0f,
         std::numeric_limits<float>::quiet_NaN(), 1200.0f);
