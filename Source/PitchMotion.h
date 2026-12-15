@@ -41,7 +41,7 @@ struct PitchMotionAnalysis
 class PitchMotionTracker final
 {
 public:
-    static constexpr std::size_t historySize = 8;
+    static constexpr std::size_t historySize = 16;
 
     PitchMotionAnalysis push(float midiNote, float hopSeconds) noexcept
     {
@@ -119,11 +119,11 @@ public:
     }
 
 private:
-    static constexpr std::size_t minimumFrames = 5;
-    static constexpr int minimumMovingSegments = 3;
+    static constexpr std::size_t minimumFrames = 14;
+    static constexpr int minimumMovingSegments = 7;
     static constexpr float minimumStepSemitones = 0.025f;
-    static constexpr float minimumExcursionSemitones = 0.35f;
-    static constexpr float minimumMonotonicity = 0.78f;
+    static constexpr float minimumExcursionSemitones = 0.60f;
+    static constexpr float minimumMonotonicity = 0.80f;
     static constexpr float minimumSpeedSemitonesPerSecond = 1.5f;
     static constexpr float maximumSpeedSemitonesPerSecond = 36.0f;
     static constexpr float protectionFullSpeedRange = 10.5f;
