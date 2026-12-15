@@ -272,14 +272,14 @@ public:
         double indexEnergy = 0.0;
         for (std::size_t i = 0; i < periodCount; ++i) {
             const double x = static_cast<double>(i) - meanIndex;
-            covariance += x * (periods[i] - median);
+            covariance += x * (periods[i] - result.meanPeriodSamples);
             indexEnergy += x * x;
         }
         const double slope = indexEnergy > 0.0 ? covariance / indexEnergy : 0.0;
         double residualEnergy = 0.0;
         for (std::size_t i = 0; i < periodCount; ++i) {
-            const double predicted = median + slope
-                * (static_cast<double>(i) - meanIndex);
+            const double predicted = static_cast<double>(result.meanPeriodSamples)
+                + slope * (static_cast<double>(i) - meanIndex);
             const double residual = periods[i] - predicted;
             residualEnergy += residual * residual;
         }
