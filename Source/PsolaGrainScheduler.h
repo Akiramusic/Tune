@@ -167,12 +167,22 @@ public:
         return static_cast<std::size_t>(std::ceil(
             static_cast<double>(blockSamples) / minimumPeriodSamples_)) + 1;
     }
+    std::uint32_t futureMarkSupportSamples() const noexcept {
+        return prepared_ ? static_cast<std::uint32_t>(std::ceil(maximumPeriodSamples_ * 0.55f)) : 0;
+    }
+    bool hasSufficientLatency(std::uint32_t analysisLookAhead,
+                               std::uint32_t grainHalfWindow) const noexcept {
+        return latencySamples_ >= requiredLatencySamples(
+            analysisLookAhead, grainHalfWindow, futureMarkSupportSamples());
+    }
     double nextOutputMarkSample() const noexcept { return nextOutput_; }
     float estimatedInputPeriodSamples() const noexcept { return inputPeriod_; }
     const PsolaGrainSchedulerStats& stats() const noexcept { return stats_; }
     static std::uint32_t requiredLatencySamples(std::uint32_t analysisLookAhead,
-                                                std::uint32_t grainHalfWindow) noexcept {
-        const auto total = static_cast<std::uint64_t>(analysisLookAhead) + grainHalfWindow;
+                                                std::uint32_t grainHalfWindow,
+                                                std::uint32_t futureMarkSupport = 0) noexcept {
+        const auto total = static_cast<std::uint64_t>(analysisLookAhead)
+                         + grainHalfWindow + futureMarkSupport;
         return static_cast<std::uint32_t>(std::min<std::uint64_t>(
             total, std::numeric_limits<std::uint32_t>::max()));
     }
