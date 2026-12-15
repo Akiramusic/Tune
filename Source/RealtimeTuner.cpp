@@ -15,6 +15,11 @@ void RealtimeTuner::prepare(double sampleRate, int /*maximumBlockSize*/, int cha
     decimationFactor = std::max(1, static_cast<int>(std::ceil(sampleRateHz / 24000.0)));
     analysisRateHz = sampleRateHz / static_cast<double>(decimationFactor);
     channelCount = juce::jlimit(1, maximumChannels, channels);
+    psolaAnalysisClock.prepare(
+        static_cast<std::uint32_t>(decimationFactor),
+        decimationFactor > 1 ? static_cast<std::uint32_t>(antiAliasTaps / 2) : 0u);
+    psolaGrainScheduler.prepare(sampleRateHz, 1u);
+    psolaPitchMarkAdapter.reset();
 
     // Windowed-sinc FIR low-pass before decimation. The cutoff is 90% of the
     // post-decimation Nyquist frequency; a Blackman window controls stop-band
@@ -66,6 +71,9 @@ void RealtimeTuner::reset() noexcept
     sampleClock = 0;
     hasHostClock = false;
     decimationCounter = 0;
+    psolaAnalysisClock.reset();
+    psolaGrainScheduler.reset();
+    psolaPitchMarkAdapter.reset();
     antiAliasHistory.fill(0.0f);
     antiAliasWritePosition = 0;
     channelEnergySmoothed.fill(0.0);
@@ -105,6 +113,9 @@ void RealtimeTuner::resetPitchTracking() noexcept
     samplesUntilAnalysis = analysisInterval;
     samplesSinceVoice = 0;
     decimationCounter = 0;
+    psolaAnalysisClock.reset();
+    psolaGrainScheduler.reset();
+    psolaPitchMarkAdapter.reset();
     antiAliasHistory.fill(0.0f);
     antiAliasWritePosition = 0;
     channelEnergySmoothed.fill(0.0);
@@ -141,6 +152,20 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
     latestPitch = detector.analyse(analysisFrame.data(), analysisFrame.size(),
                                    analysisRateHz, key, scale, flexTune, tracking,
                                    minimumHz, maximumHz, lastTrackedMidiNote);
+
+#if SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE
+    // Optional analysis-only capture. It is disabled by default because the
+    // correlation-based pitch-mark pass is not part of the production callback
+    // until its worst-case CPU budget is measured on target hosts.
+    if (latestPitch.voiced && psolaAnalysisClock.hasTimestamp())
+    {
+        const auto marks = PitchMarkAnalyzer::analyse(
+            analysisFrame.data(), analysisFrame.size(),
+            analysisRateHz, latestPitch.frequencyHz);
+        psolaPitchMarkAdapter.pushFrame(
+            marks, analysisFrame.size(), psolaAnalysisClock, psolaGrainScheduler);
+    }
+#endif
     // YIN confidence is a periodicity measure, not a probability. Convert it
     // into a conservative correction weight so noisy/unvoiced consonants are
     // not transposed as aggressively as sustained periodic vowels.
@@ -445,6 +470,7 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         for (int i = 0; i < chunkSamples; ++i)
         {
             const float input = analysisSource[i];
+            const std::uint64_t inputHostSamplePosition = sampleClock;
             chunkTransientProtection = std::max(
                 chunkTransientProtection, transientGuard.process(input));
             antiAliasHistory[static_cast<std::size_t>(antiAliasWritePosition)] = input;
@@ -471,6 +497,11 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                 analysisRing[static_cast<std::size_t>(analysisWritePosition)] = filteredSample;
                 analysisWritePosition = (analysisWritePosition + 1)
                                       % static_cast<int>(analysisRing.size());
+                // The symmetric 63-tap FIR is causal in the callback and has
+                // an exact 31-host-sample group delay. Store the input sample
+                // which closed this decimation interval; the clock maps it
+                // to the effective centre time represented by this output.
+                psolaAnalysisClock.recordDecimatedSample(inputHostSamplePosition);
                 decimationCounter = 0;
 
                 if (analysisWritePosition == 0)
