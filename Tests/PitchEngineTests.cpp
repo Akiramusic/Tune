@@ -115,7 +115,7 @@ int main()
     constexpr float analysisHopSeconds = 256.0f / 24000.0f;
     spirit::PitchMotionTracker risingGlide;
     spirit::PitchMotionAnalysis risingResult;
-    for (int frame = 0; frame < 8; ++frame)
+    for (int frame = 0; frame < 16; ++frame)
         risingResult = risingGlide.push(60.0f + 0.10f * static_cast<float>(frame),
                                         analysisHopSeconds);
     ok &= check(risingResult.portamento && risingResult.semitonesPerSecond > 8.0f,
@@ -126,23 +126,33 @@ int main()
 
     spirit::PitchMotionTracker fallingGlide;
     spirit::PitchMotionAnalysis fallingResult;
-    for (int frame = 0; frame < 8; ++frame)
+    for (int frame = 0; frame < 16; ++frame)
         fallingResult = fallingGlide.push(64.0f - 0.10f * static_cast<float>(frame),
                                           analysisHopSeconds);
     ok &= check(fallingResult.portamento,
                 "gradual descending pitch movement is recognized as portamento");
 
-    spirit::PitchMotionTracker vibratoMotion;
-    spirit::PitchMotionAnalysis vibratoResult;
-    for (int frame = 0; frame < 8; ++frame)
+    bool vibratoMisclassified = false;
+    for (const float vibratoRate : { 4.0f, 5.0f, 6.0f, 7.0f, 8.0f })
     {
-        const float phase = static_cast<float>(frame) * 2.0f * static_cast<float>(pi)
-                          * 6.0f * analysisHopSeconds;
-        vibratoResult = vibratoMotion.push(60.0f + 0.22f * std::sin(phase),
-                                           analysisHopSeconds);
+        for (int phaseStep = 0; phaseStep < 12; ++phaseStep)
+        {
+            spirit::PitchMotionTracker vibratoMotion;
+            spirit::PitchMotionAnalysis vibratoResult;
+            const float initialPhase = 2.0f * static_cast<float>(pi)
+                                     * static_cast<float>(phaseStep) / 12.0f;
+            for (int frame = 0; frame < 16; ++frame)
+            {
+                const float phase = initialPhase + static_cast<float>(frame)
+                    * 2.0f * static_cast<float>(pi) * vibratoRate * analysisHopSeconds;
+                vibratoResult = vibratoMotion.push(60.0f + 0.30f * std::sin(phase),
+                                                   analysisHopSeconds);
+                vibratoMisclassified = vibratoMisclassified || vibratoResult.portamento;
+            }
+        }
     }
-    ok &= check(!vibratoResult.portamento,
-                "periodic vibrato is not mistaken for a one-directional portamento");
+    ok &= check(!vibratoMisclassified,
+                "common 4-8 Hz vocal vibrato is rejected across different phases");
 
     spirit::PitchMotionTracker abruptAttack;
     spirit::PitchMotionAnalysis abruptResult;
