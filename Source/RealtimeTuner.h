@@ -4,6 +4,8 @@
 #include "PitchEngine.h"
 #include "PitchMotion.h"
 #include "VocalTransientGuard.h"
+#include "PsolaAnalysisClock.h"
+#include "PsolaPitchMarkAdapter.h"
 #include "signalsmith-stretch.h"
 
 #include <array>
@@ -66,6 +68,9 @@ private:
     int channelCount = 2;
     int analysisChannel = 0;
     std::array<double, maximumChannels> channelEnergySmoothed {};
+    PsolaAnalysisClock psolaAnalysisClock;
+    PsolaGrainScheduler psolaGrainScheduler;
+    PsolaPitchMarkAdapter psolaPitchMarkAdapter;
     int analysisWritePosition = 0;
     int samplesUntilAnalysis = analysisInterval;
     int samplesSinceVoice = 0;
