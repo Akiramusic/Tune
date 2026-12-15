@@ -120,3 +120,12 @@ The timestamp passed by the caller must identify the **effective time** of the f
 The adapter validates complete frames before publishing any marks, preserves fractional positions, rejects non-monotonic/out-of-frame/non-finite marks, and filters duplicate marks across overlapping analysis windows. It supports sample-rate changes through the explicit decimation factor. SpiritTune_PsolaMarkAdapterTests cover 48 kHz/2x and 192 kHz/8x analysis-to-host conversion, overlap deduplication, invalid frames and negative pre-roll handling.
 
 This is still an isolated bridge. It is not called from RealtimeTuner because the exact host-sample timestamp must first be wired to the decimator's output clock, then verified against the FIR's group delay and host transport resets.
+
+
+## Realtime decimator clock integration
+
+RealtimeTuner now records the absolute host sample that closes each decimation interval and passes it to PsolaAnalysisClock. For the existing 63-tap symmetric Blackman-windowed FIR, the linear-phase group delay is exactly 31 host samples; when decimation is bypassed (factor 1), the delay is zero. PsolaAnalysisClock converts the causal output timestamp into the effective sample time represented by the filtered output. The pitch-mark adapter has an overload that consumes this clock directly, so callers no longer need to guess the frame endpoint or separately re-enter the decimation factor.
+
+The clock is reset together with the decimator and pitch-tracking state on host seeks, loops or transport discontinuities. It also counts unexpected gaps in the decimated timestamp sequence. Unit tests reproduce factor-two and factor-eight clocks, validate the exact FIR delay and frame start mapping, and verify discontinuity/reset handling.
+
+The full correlation-based PSOLA mark capture inside RealtimeTuner is available only through the CMake option SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE, which defaults to OFF. This avoids adding an unprofiled correlation pass to the production audio callback. Enabling it is an analysis-only profiling experiment; it does not route PSOLA audio, alter the active Signalsmith shifter or change the plugin's reported latency.
