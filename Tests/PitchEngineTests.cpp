@@ -146,6 +146,11 @@ int main()
     ok &= check(spirit::phraseEditRangeContains(true, 8.0, 150, 8.0, 12.0, 100, 200),
                 "following phrase exclusively claims a shared note boundary");
 
+    ok &= check(spirit::ppqPositionsMatch(2.000, 2.018),
+                "musical edit identity tolerates small frame jitter");
+    ok &= check(!spirit::ppqPositionsMatch(2.000, 2.026),
+                "musical edit identity does not merge nearby distinct notes");
+
     if (!ok)
         return 1;
 
