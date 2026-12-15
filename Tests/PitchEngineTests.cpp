@@ -51,6 +51,12 @@ int main()
         noisyA3[i] = static_cast<float>(
             0.5 * std::sin(2.0 * pi * 220.0 * time)) + deterministicNoise[i];
     }
+    const auto noisyA3WithoutPrior = engine.analyse(
+        noisyA3.data(), noisyA3.size(), 24000.0, 0, 2, 0.0f, 50.0f,
+        90.0f, 800.0f);
+    ok &= check(noisyA3WithoutPrior.voiced,
+                "global-minimum fallback retains a periodic but threshold-missed frame");
+
     const auto trackedNoisyA3 = engine.analyse(
         noisyA3.data(), noisyA3.size(), 24000.0, 0, 2, 0.0f, 50.0f,
         90.0f, 800.0f, 57.0f);
