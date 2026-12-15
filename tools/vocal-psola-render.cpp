@@ -54,6 +54,8 @@ struct PsolaRenderStats
     double coverageRatio = 0.0;
     double peak = 0.0;
     double rms = 0.0;
+    double unityNrmse = std::numeric_limits<double>::quiet_NaN();
+    double unityMaximumError = 0.0;
     std::uint32_t latencySamples = 0;
     PsolaGrainSchedulerStats scheduler {};
     PsolaGrainRendererStats renderer {};
@@ -497,6 +499,10 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
     output.assign(frames * static_cast<std::size_t>(channels), 0.0f);
     double squaredEnergy = 0.0;
     std::size_t coveredSamples = 0;
+    const bool measureUnity = !autoTune && std::abs(transposeSemitones) <= 1.0e-6f;
+    double unityErrorEnergy = 0.0;
+    double unityReferenceEnergy = 0.0;
+    double unityMaximumError = 0.0;
     for (std::size_t frame = 0; frame < frames; ++frame)
     {
         const std::size_t delayedFrame = frame + latency;
@@ -511,6 +517,12 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
                                       + static_cast<std::size_t>(channel)];
             const float sample = dry * (1.0f - wetWeight) + wet * wetWeight;
             output[index] = std::isfinite(sample) ? sample : 0.0f;
+            if (measureUnity) {
+                const double difference = static_cast<double>(output[index]) - dry;
+                unityErrorEnergy += difference * difference;
+                unityReferenceEnergy += static_cast<double>(dry) * dry;
+                unityMaximumError = std::max(unityMaximumError, std::abs(difference));
+            }
             stats.peak = std::max(stats.peak,
                                   std::abs(static_cast<double>(output[index])));
             squaredEnergy += static_cast<double>(output[index]) * output[index];
@@ -525,6 +537,12 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
         ? static_cast<double>(coveredSamples) / static_cast<double>(frames) : 0.0;
     stats.rms = output.empty() ? 0.0
         : std::sqrt(squaredEnergy / static_cast<double>(output.size()));
+    if (measureUnity) {
+        stats.unityNrmse = unityReferenceEnergy > 1.0e-12
+            ? std::sqrt(unityErrorEnergy / unityReferenceEnergy)
+            : (unityErrorEnergy <= 1.0e-24 ? 0.0 : std::sqrt(unityErrorEnergy));
+        stats.unityMaximumError = unityMaximumError;
+    }
     stats.latencySamples = latency;
     stats.scheduler = aggregateSchedulerStats;
     stats.renderer = renderer.stats();
@@ -832,6 +850,25 @@ bool runSelfTest(std::string& error)
         dynamicSegment.correctionSemitones.push_back(7.0f);
     }
 
+    std::vector<float> dynamicUnityOutput;
+    PsolaRenderStats dynamicUnityStats;
+    if (!renderPsolaOffline(dynamicSource, frames, 1, sampleRate,
+                            { dynamicSegment }, 0.0f, false,
+                            dynamicUnityOutput, dynamicUnityStats, error))
+        return false;
+
+    double dynamicUnityErrorEnergy = 0.0;
+    double dynamicUnityReferenceEnergy = 0.0;
+    for (std::size_t i = 5000u; i < 40000u; ++i) {
+        const double difference = static_cast<double>(dynamicUnityOutput[i])
+            - dynamicSource[i];
+        dynamicUnityErrorEnergy += difference * difference;
+        dynamicUnityReferenceEnergy += static_cast<double>(dynamicSource[i])
+            * dynamicSource[i];
+    }
+    const double dynamicUnityNrmse = dynamicUnityReferenceEnergy > 1.0e-12
+        ? std::sqrt(dynamicUnityErrorEnergy / dynamicUnityReferenceEnergy) : 1.0e9;
+
     std::vector<float> dynamicOutput;
     PsolaRenderStats dynamicStats;
     if (!renderPsolaOffline(dynamicSource, frames, 1, sampleRate,
@@ -930,6 +967,8 @@ bool runSelfTest(std::string& error)
         || !passesQualityChecks(autoStats, autoCentsError)
         || !passesQualityChecks(transitionStats, std::max(earlyCentsError, lateCentsError))
         || dynamicSegment.marks.size() < 100
+        || dynamicUnityStats.renderer.renderedGrains < 100
+        || dynamicUnityNrmse > 1.0e-5
         || !passesQualityChecks(dynamicStats, dynamicMaximumCentsError)
         || voicedIsland.marks.size() < 30
         || consonantStats.renderer.renderedGrains < 20
@@ -954,6 +993,7 @@ bool runSelfTest(std::string& error)
                 << " transition_late_hz=" << lateFrequency
                 << " transition_late_cents_error=" << lateCentsError
                 << " dynamic_max_cents_error=" << dynamicMaximumCentsError
+                << " dynamic_unity_nrmse=" << dynamicUnityNrmse
                 << " dynamic_marks=" << dynamicSegment.marks.size()
                 << " dry_region_nrmse=" << dryRegionNrmse
                 << " consonant_grains=" << consonantStats.renderer.renderedGrains
@@ -1129,6 +1169,10 @@ int main(int argc, char** argv)
               << "tracker_anchored_frames=" << trackerStats.anchoredFrames << '\n'
               << "tracker_free_running_frames=" << trackerStats.freeRunningFrames << '\n'
               << "render_scope=experimental_offline_TD_PSOLA_global_transposition\n";
+    if (std::isfinite(stats.unityNrmse)) {
+        std::cout << "unity_nrmse=" << stats.unityNrmse << '\n'
+                  << "unity_max_abs_error=" << stats.unityMaximumError << '\n';
+    }
     return 0;
 }
 #endif
