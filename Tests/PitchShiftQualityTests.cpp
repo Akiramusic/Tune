@@ -480,6 +480,15 @@ int main()
     const bool compensatedEnvelopeValid = spirit::measureHarmonicLogEnvelope(
         vowelCompensated.samples, formantRate, metricStart, metricLength,
         expectedFrequency, 250.0, 4500.0, 100.0, 180.0, compensatedEnvelope);
+    auto gainScaledReference = vowelReference;
+    for (float& sample : gainScaledReference)
+        sample *= 0.37f;
+    std::vector<double> gainScaledEnvelope;
+    const bool gainScaledEnvelopeValid = spirit::measureHarmonicLogEnvelope(
+        gainScaledReference, formantRate, metricStart, metricLength,
+        expectedFrequency, 250.0, 4500.0, 100.0, 180.0, gainScaledEnvelope);
+    const double gainInvariantRmseDb = spirit::harmonicLogEnvelopeRmseDb(
+        referenceEnvelope, gainScaledEnvelope);
     const double plainEnvelopeRmseDb = spirit::harmonicLogEnvelopeRmseDb(
         referenceEnvelope, plainEnvelope);
     const double compensatedEnvelopeRmseDb = spirit::harmonicLogEnvelopeRmseDb(
@@ -493,6 +502,7 @@ int main()
               << " compensatedRelativeRatioError=" << compensatedRelativeRatioError
               << " plainEnvelopeRmseDb=" << plainEnvelopeRmseDb
               << " compensatedEnvelopeRmseDb=" << compensatedEnvelopeRmseDb
+              << " gainInvariantRmseDb=" << gainInvariantRmseDb
               << " plainPitchHz=" << plainPitch.frequencyHz
               << " compensatedPitchHz=" << compensatedPitch.frequencyHz << '\n';
     ok &= check(plainPitch.voiced && compensatedPitch.voiced,
@@ -500,8 +510,11 @@ int main()
     ok &= check(referenceEnvelopeValid && plainEnvelopeValid
                     && compensatedEnvelopeValid
                     && std::isfinite(plainEnvelopeRmseDb)
-                    && std::isfinite(compensatedEnvelopeRmseDb),
-                "Multi-band harmonic spectral-envelope comparison is finite");
+                    && std::isfinite(compensatedEnvelopeRmseDb)
+                    && gainScaledEnvelopeValid
+                    && std::isfinite(gainInvariantRmseDb)
+                    && gainInvariantRmseDb < 1.0e-4,
+                "Multi-band harmonic spectral-envelope comparison is finite and gain-invariant");
 
     if (!ok)
         return 1;
