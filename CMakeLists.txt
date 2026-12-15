@@ -57,6 +57,7 @@ target_sources(SpiritTune PRIVATE
     Source/PsolaGrainScheduler.h
     Source/PsolaGrainRenderer.h
     Source/PsolaPitchMarkAdapter.h
+    Source/PsolaPitchMarkTracker.h
     Source/PsolaAnalysisClock.h
     Source/PsolaMarkQualityGate.h
     Source/PsolaHybridTransition.h
@@ -175,6 +176,7 @@ if(BUILD_TESTING)
         Tests/PsolaMarkQualityGateTests.cpp
         Source/PsolaMarkQualityGate.h
         Source/PitchMarkAnalyzer.h
+        Source/PsolaPitchMarkTracker.h
     )
     target_compile_features(SpiritTune_PsolaMarkQualityTests PRIVATE cxx_std_17)
     add_test(NAME SpiritTune_PsolaMarkQualityTests COMMAND SpiritTune_PsolaMarkQualityTests)
