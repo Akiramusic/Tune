@@ -115,3 +115,28 @@ El lector acepta RIFF/WAVE PCM de 16/24/32 bits o IEEE float de 32/64 bits, de 1
 El CSV de referencia usa las columnas `time_s,reference_f0_hz,voiced,expected_midi`. Los tiempos deben ser estrictamente crecientes; el evaluador asocia cada frame con la anotación más próxima a un máximo de 35 ms. Solo calcula error de F0 cuando ambos señalan voz. El reporte incluye pitch detectado, confianza YIN, nota objetivo, cobertura de anotación, falsos positivos/negativos, errores de octava y error absoluto de F0 en cents (mediana y percentil 95).
 
 **Límite importante:** esta primera versión evalúa seguimiento de F0 y la decisión de nota objetivo del detector. No ejecuta el shifter ni mide la afinación de la señal de audio corregida, formantes o naturalidad. Es una herramienta de diagnóstico del detector para construir la línea base con voces reales, no una prueba automática de que el resultado suene profesional. El WAV y las anotaciones permanecen en tu equipo; conserva la carpeta `private-vocal-corpus/` fuera del repositorio.
+
+## Renderizador offline del shifter Signalsmith
+
+`tools/vocal-corpus-render.cpp` procesa un WAV local a través de Signalsmith con la misma configuración de ventana, intervalo y límite de brillo que usa `RealtimeTuner`. Mantiene uno o dos canales, compensa la latencia total reportada por Signalsmith al exportar y escribe WAV IEEE float32 a la misma frecuencia de muestreo y duración que la entrada.
+
+Compilación recomendada desde la raíz del repositorio:
+
+```bash
+cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target SpiritTune_VocalCorpusRenderer
+```
+
+Uso:
+
+```bash
+./build/SpiritTune_VocalCorpusRenderer take.wav take_shifted.wav 5
+```
+
+El argumento de transposición admite -24 a +24 semitonos; el parámetro opcional siguiente mueve el factor de formantes entre -12 y +12 semitonos. Por ejemplo:
+
+```bash
+./build/SpiritTune_VocalCorpusRenderer take.wav take_plus5.wav 5 0
+```
+
+Este es un render de Signalsmith aislado con una transposición global fija. **No reproduce el autotune completo de SPIRIT TUNE**: no ejecuta detección ni selección de notas, Flex Tune, retune smoothing, protección de consonantes, vibrato, portamento, ediciones del Pitch Editor ni la lógica de `RealtimeTuner`. Sirve para comparar y medir el comportamiento del shifter. El WAV de entrada nunca se escribe en GitHub; el renderer solo lee el archivo local que indiques.
