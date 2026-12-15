@@ -88,6 +88,8 @@ int main() {
     float before = 0.0f;
     float atSourceImpulse = 0.0f;
     float atAlignment = 0.0f;
+    float rightAtAlignment = 0.0f;
+    float expectedRightAtAlignment = 0.0f;
     float after = 0.0f;
     spirit::PsolaHybridAlignedOutput output;
     for (std::uint32_t sample = 0; sample <= 102; ++sample) {
@@ -103,6 +105,9 @@ int main() {
             before = output.left;
         if (sample == 100u) {
             atAlignment = output.left;
+            rightAtAlignment = output.right;
+            expectedRightAtAlignment = 0.5f * output.weights.signalsmith
+                                     + 0.25f * output.weights.psola;
             ok &= check(output.bothPathsPrimed,
                         "both branch delay histories are primed at the common output time");
         }
@@ -114,6 +119,8 @@ int main() {
                     && std::abs(atAlignment - 1.0f) < 1.0e-5f
                     && std::abs(after) < 1.0e-7f,
                 "the two unequal-latency impulses overlap at one output sample with unity summed gain");
+    ok &= check(std::abs(rightAtAlignment - expectedRightAtAlignment) < 1.0e-5f,
+                "stereo channels retain their independent levels through aligned mixing");
     ok &= check(std::abs(output.right) < 1.0e-7f,
                 "the final right-channel frame returns to silence");
 
