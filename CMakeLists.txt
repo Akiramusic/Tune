@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.24)
 
 project(SPIRIT_TUNE VERSION 0.1.0 LANGUAGES CXX)
 
+option(SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE
+       "Run the experimental pitch-mark analyser inside RealtimeTuner (CPU profiling only)" OFF)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -51,6 +54,7 @@ target_sources(SpiritTune PRIVATE
     Source/PsolaGrainScheduler.h
     Source/PsolaGrainRenderer.h
     Source/PsolaPitchMarkAdapter.h
+    Source/PsolaAnalysisClock.h
     Source/RealtimeTuner.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -60,6 +64,7 @@ target_compile_definitions(SpiritTune PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
+    SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE=$<BOOL:${SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE}>
 )
 
 target_link_libraries(SpiritTune PRIVATE
