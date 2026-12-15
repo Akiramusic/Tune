@@ -29,14 +29,16 @@ struct PsolaGrainSchedulerStats {
 class PsolaGrainScheduler final {
 public:
     static constexpr std::size_t markCapacity = 512;
-    static constexpr float minimumPeriodSamples = 8.0f;
-    static constexpr float maximumPeriodSamples = 512.0f;
+    static constexpr float maximumSupportedFundamentalHz = 2400.0f;
+    static constexpr float minimumSupportedFundamentalHz = 27.5f;
 
     bool prepare(double sampleRate, std::uint32_t latencySamples) noexcept {
         if (!std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0
             || latencySamples == 0 || static_cast<double>(latencySamples) > sampleRate * 2.0)
             return false;
         sampleRate_ = sampleRate;
+        minimumPeriodSamples_ = static_cast<float>(sampleRate / maximumSupportedFundamentalHz);
+        maximumPeriodSamples_ = static_cast<float>(sampleRate / minimumSupportedFundamentalHz);
         latencySamples_ = latencySamples;
         prepared_ = true;
         reset();
@@ -65,8 +67,8 @@ public:
                 ++stats_.duplicateInputMarks;
                 return false;
             }
-            if (delta <= 0.0 || delta < minimumPeriodSamples * 0.5
-                || delta > maximumPeriodSamples * 2.0) {
+            if (delta <= 0.0 || delta < minimumPeriodSamples_ * 0.5f
+                || delta > maximumPeriodSamples_ * 2.0f) {
                 ++stats_.rejectedInputMarks;
                 return false;
             }
@@ -88,14 +90,14 @@ public:
         return true;
     }
 
-    // Emits events in [blockStart, blockStart + blockSamples). The caller should
-    // provide capacity >= ceil(blockSamples / 8) + 1 for the full F0 range.
+    // Emits events in [blockStart, blockStart + blockSamples). Use
+    // recommendedEventCapacity() to size the caller's fixed output array.
     std::size_t scheduleBlock(std::uint64_t blockStart, std::size_t blockSamples,
                               float targetPeriod, PsolaGrainEvent* events,
                               std::size_t capacity) noexcept {
         if (!prepared_ || !events || capacity == 0 || blockSamples == 0
-            || !std::isfinite(targetPeriod) || targetPeriod < minimumPeriodSamples
-            || targetPeriod > maximumPeriodSamples
+            || !std::isfinite(targetPeriod) || targetPeriod < minimumPeriodSamples_
+            || targetPeriod > maximumPeriodSamples_
             || blockSamples > static_cast<std::size_t>(
                 std::numeric_limits<std::uint64_t>::max() - blockStart))
             return 0;
@@ -138,7 +140,7 @@ public:
                 break;
             const float maxStep = std::max(0.20f, synthesisPeriod_ * 0.15f);
             synthesisPeriod_ += std::clamp(targetPeriod - synthesisPeriod_, -maxStep, maxStep);
-            synthesisPeriod_ = std::clamp(synthesisPeriod_, minimumPeriodSamples, maximumPeriodSamples);
+            synthesisPeriod_ = std::clamp(synthesisPeriod_, minimumPeriodSamples_, maximumPeriodSamples_);
             auto& event = events[written++];
             event.sourceMarkSample = sourceMark;
             event.outputMarkSample = nextOutput_;
@@ -157,6 +159,14 @@ public:
 
     std::uint32_t latencySamples() const noexcept { return latencySamples_; }
     double sampleRate() const noexcept { return sampleRate_; }
+    float minimumPeriodSamples() const noexcept { return minimumPeriodSamples_; }
+    float maximumPeriodSamples() const noexcept { return maximumPeriodSamples_; }
+    std::size_t recommendedEventCapacity(std::size_t blockSamples) const noexcept {
+        if (!prepared_ || blockSamples == 0 || minimumPeriodSamples_ <= 0.0f)
+            return 0;
+        return static_cast<std::size_t>(std::ceil(
+            static_cast<double>(blockSamples) / minimumPeriodSamples_)) + 1;
+    }
     double nextOutputMarkSample() const noexcept { return nextOutput_; }
     float estimatedInputPeriodSamples() const noexcept { return inputPeriod_; }
     const PsolaGrainSchedulerStats& stats() const noexcept { return stats_; }
@@ -210,6 +220,7 @@ private:
 
     double sampleRate_ = 44100.0;
     std::uint32_t latencySamples_ = 0;
+    float minimumPeriodSamples_ = 0.0f, maximumPeriodSamples_ = 0.0f;
     bool prepared_ = false;
     std::array<double, markCapacity> marks_ {};
     std::size_t head_ = 0, count_ = 0;
