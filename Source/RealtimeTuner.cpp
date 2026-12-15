@@ -567,8 +567,7 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
             * (1.0f - std::clamp(smoothedPortamentoProtection, 0.0f, 0.65f));
         const float combinedCorrection = portamentoAwareCorrection
             + manualNoteOffset + phraseOffset;
-        const float requestedCorrection = phraseBypassed
-            ? 0.0f : combinedCorrection * smoothedVocalVoicing;
+        const float requestedCorrection = phraseBypassed ? 0.0f : combinedCorrection;
 
         if (effectiveRetuneMs <= 0.01f)
         {
@@ -581,7 +580,11 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                 chunkSamples, sampleRateHz, effectiveRetuneMs);
         }
 
-        shifter.setTransposeSemitones(smoothedCorrection);
+        // Apply consonant protection after the musical retune envelope. This
+        // lets unvoiced material return to neutral quickly even when the user's
+        // Retune Speed is intentionally slow for sustained vowels.
+        const float outputCorrection = smoothedCorrection * smoothedVocalVoicing;
+        shifter.setTransposeSemitones(outputCorrection);
 
         const float clampedFormant = std::clamp(formantSemitones + 2.0f * hyperpopAmount, -12.0f, 12.0f);
         smoothedFormantSemitones = smoothOnePole(
