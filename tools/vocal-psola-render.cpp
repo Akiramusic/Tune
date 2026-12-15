@@ -1286,7 +1286,7 @@ int main(int argc, char** argv)
               << "tracker_free_running_frames=" << trackerStats.freeRunningFrames << '\n'
               << "render_scope=experimental_offline_TD_PSOLA_global_transposition\n";
     if (std::isfinite(stats.unityNrmse)) {
-        std::cout << "unity_nrmse=" << stats.unityNrmse << '\n'
+        std::cout << std::setprecision(9) << "unity_nrmse=" << stats.unityNrmse << '\n'
                   << "unity_max_abs_error=" << stats.unityMaximumError << '\n';
     }
     return 0;
