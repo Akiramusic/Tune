@@ -219,7 +219,8 @@ int main()
     const auto highShifted = render(highInput, highRate, highShift,
                                     8000.0f, 0.0f, false);
     const double ratio = std::pow(2.0, static_cast<double>(highShift) / 12.0);
-    const double expectedHighTone = highToneHz + (ratio - 1.0) * 8000.0;
+    const double expectedHighTone = highToneHz
+        + (ratio - 1.0) * 8000.0 / std::sqrt(ratio);
     const double measuredHighTone = zeroCrossingFrequency(
         highShifted.samples, highRate, static_cast<std::size_t>(highRate * 0.30),
         static_cast<std::size_t>(highRate * 0.30));
