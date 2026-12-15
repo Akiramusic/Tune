@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <vector>
 
 namespace {
 constexpr double pi = 3.1415926535897932384626433832795;
@@ -218,6 +219,126 @@ int main() {
         ? 1200.0 * std::log2(halvedFrequency / 110.0) : 1.0e9;
     ok &= check(halvedFrequency > 0.0 && std::abs(halvedCents) < 30.0,
                 "skipping alternate source pulses produces the octave drop");
+
+    // Exercise the actual grain renderer's coverage envelope at the beginning
+    // and end of a voiced region, then apply the same complementary dry/wet
+    // mix used by the offline renderer. The input and PSOLA output deliberately
+    // differ in pitch, so the test checks continuity rather than waveform identity.
+    static spirit::PsolaGrainRenderer boundaryRenderer;
+    ok &= check(boundaryRenderer.prepare(sampleRate, 1, 512.0f),
+                "boundary renderer prepares a mono grain path");
+    const float* boundaryInput[1] { left.data() };
+    ok &= check(boundaryRenderer.pushInputBlock(
+                    boundaryInput, 1, 0, inputLength),
+                "boundary renderer receives the complete dry source");
+    constexpr double boundaryStart = 18.0 * inputPeriod;
+    constexpr double boundaryEnd = 12000.0;
+    const double boundarySynthesisPeriod =
+        inputPeriod / std::pow(2.0, 3.0 / 12.0);
+    std::array<spirit::PsolaGrainEvent, 128> boundaryEvents {};
+    std::size_t boundaryEventCount = 0;
+    for (double sourceTime = boundaryStart;
+         sourceTime < boundaryEnd && boundaryEventCount < boundaryEvents.size();
+         sourceTime += boundarySynthesisPeriod)
+    {
+        const double nearestMark = boundaryStart
+            + std::round((sourceTime - boundaryStart) / inputPeriod) * inputPeriod;
+        if (nearestMark > boundaryEnd)
+            break;
+        auto& event = boundaryEvents[boundaryEventCount];
+        event.sourceMarkSample = nearestMark;
+        event.outputMarkSample = sourceTime + static_cast<double>(latency);
+        event.sourcePeriodSamples = static_cast<float>(inputPeriod);
+        event.sourcePeriodBeforeSamples = static_cast<float>(inputPeriod);
+        event.sourcePeriodAfterSamples = static_cast<float>(inputPeriod);
+        event.synthesisPeriodSamples = static_cast<float>(boundarySynthesisPeriod);
+        event.synthesisPeriodBeforeSamples = static_cast<float>(boundarySynthesisPeriod);
+        event.synthesisPeriodAfterSamples = static_cast<float>(boundarySynthesisPeriod);
+        event.pitchRatio = static_cast<float>(inputPeriod / boundarySynthesisPeriod);
+        event.sequence = static_cast<std::uint64_t>(boundaryEventCount);
+        ++boundaryEventCount;
+    }
+    ok &= check(boundaryEventCount > 30 && boundaryEventCount < boundaryEvents.size(),
+                "boundary fixture builds a bounded set of pitch-shifted grains");
+    ok &= check(boundaryRenderer.renderGrains(
+                    boundaryEvents.data(), boundaryEventCount),
+                "boundary fixture renders every scheduled grain");
+
+    constexpr std::size_t boundaryOutputLength =
+        static_cast<std::size_t>(inputLength) + static_cast<std::size_t>(latency);
+    std::vector<float> boundaryWet(boundaryOutputLength, 0.0f);
+    std::vector<float> boundaryCoverage(boundaryOutputLength, 0.0f);
+    float* boundaryOutputPointers[1] { boundaryWet.data() };
+    ok &= check(boundaryRenderer.renderOutputBlock(
+                    0, static_cast<int>(boundaryOutputLength),
+                    boundaryOutputPointers, 1, boundaryCoverage.data()),
+                "boundary fixture renders the complete delayed wet timeline");
+
+    std::size_t firstWetFrame = inputLength;
+    std::size_t lastWetFrame = 0;
+    double maximumCoverageStep = 0.0;
+    double maximumBoundaryOutputStep = 0.0;
+    double maximumBoundaryStepChange = 0.0;
+    float previousMixed = 0.0f;
+    double previousOutputStep = 0.0;
+    bool havePreviousMixed = false;
+    const auto boundaryFirstFrame = static_cast<std::size_t>(
+        std::max(0.0, boundaryStart - 400.0));
+    const auto boundaryLastFrame = static_cast<std::size_t>(
+        std::min(static_cast<double>(inputLength - 1),
+                 boundaryEnd + 400.0));
+    for (std::size_t frame = boundaryFirstFrame;
+         frame <= boundaryLastFrame; ++frame)
+    {
+        const std::size_t wetFrame = frame + static_cast<std::size_t>(latency);
+        const float wetWeight = std::clamp(boundaryCoverage[wetFrame], 0.0f, 1.0f);
+        if (wetWeight > 1.0e-5f) {
+            firstWetFrame = std::min(firstWetFrame, frame);
+            lastWetFrame = std::max(lastWetFrame, frame);
+        }
+        if (frame > boundaryFirstFrame) {
+            const float previousWeight = std::clamp(
+                boundaryCoverage[wetFrame - 1u], 0.0f, 1.0f);
+            maximumCoverageStep = std::max(
+                maximumCoverageStep,
+                std::abs(static_cast<double>(wetWeight - previousWeight)));
+        }
+
+        const float drySample = left[frame];
+        const float wetSample = boundaryWet[wetFrame];
+        const float mixedSample =
+            drySample * (1.0f - wetWeight) + wetSample * wetWeight;
+        if (havePreviousMixed) {
+            const double outputStep =
+                static_cast<double>(mixedSample) - previousMixed;
+            maximumBoundaryOutputStep = std::max(
+                maximumBoundaryOutputStep, std::abs(outputStep));
+            maximumBoundaryStepChange = std::max(
+                maximumBoundaryStepChange,
+                std::abs(outputStep - previousOutputStep));
+            previousOutputStep = outputStep;
+        }
+        previousMixed = mixedSample;
+        havePreviousMixed = true;
+    }
+
+    std::cout << "dryWetBoundary firstFrame=" << firstWetFrame
+              << " lastFrame=" << lastWetFrame
+              << " maxCoverageStep=" << maximumCoverageStep
+              << " maxOutputStep=" << maximumBoundaryOutputStep
+              << " maxStepChange=" << maximumBoundaryStepChange << std::endl;
+    ok &= check(firstWetFrame < static_cast<std::size_t>(boundaryStart)
+                    && firstWetFrame >= static_cast<std::size_t>(boundaryStart - 230.0),
+                "PSOLA coverage fades in over its first half-window, not as a hard gate");
+    ok &= check(lastWetFrame > static_cast<std::size_t>(boundaryEnd)
+                    && lastWetFrame <= static_cast<std::size_t>(boundaryEnd + 230.0),
+                "PSOLA coverage fades out over its final half-window into dry audio");
+    ok &= check(maximumCoverageStep < 0.01,
+                "the dry/wet coverage envelope changes smoothly at region boundaries");
+    ok &= check(maximumBoundaryOutputStep < 0.05,
+                "the voiced-region dry/wet mix has no large sample discontinuity");
+    ok &= check(maximumBoundaryStepChange < 0.003,
+                "the dry/wet boundary adds no abrupt slope change");
 
     // Invalid and late events must be rejected without writing into emitted audio.
     auto invalidEvent = octaveEvents[0];
