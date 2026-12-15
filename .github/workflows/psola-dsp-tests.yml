@@ -95,7 +95,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: spirit-tune-psola-renderer-linux
-          path: build/psola-tests/vocal-psola-render
+          path: |
+            build/psola-tests/vocal-psola-render
+            build/psola-tests/vocal-psola-diagnostic
           if-no-files-found: error
           retention-days: 2
 
