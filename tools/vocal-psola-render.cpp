@@ -246,6 +246,7 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
     std::vector<PsolaGrainEvent> events;
     events.reserve(totalMarks * 2u);
     std::array<PsolaGrainEvent, 32> blockEvents {};
+    PsolaGrainSchedulerStats aggregateSchedulerStats {};
 
     for (const auto& segment : segments)
     {
@@ -316,6 +317,18 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
 
             blockStart += renderBlockSize;
         }
+
+        // The scheduler is reset for every voiced segment. Preserve its
+        // diagnostics before the next reset so the final report describes the
+        // entire file rather than only the last accepted phrase.
+        const auto& segmentStats = scheduler.stats();
+        aggregateSchedulerStats.acceptedInputMarks += segmentStats.acceptedInputMarks;
+        aggregateSchedulerStats.rejectedInputMarks += segmentStats.rejectedInputMarks;
+        aggregateSchedulerStats.duplicateInputMarks += segmentStats.duplicateInputMarks;
+        aggregateSchedulerStats.scheduledGrains += segmentStats.scheduledGrains;
+        aggregateSchedulerStats.lateSynthesisMarks += segmentStats.lateSynthesisMarks;
+        aggregateSchedulerStats.queueOverflows += segmentStats.queueOverflows;
+        aggregateSchedulerStats.timelineDiscontinuities += segmentStats.timelineDiscontinuities;
     }
 
     std::sort(events.begin(), events.end(),
@@ -493,7 +506,7 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
     stats.rms = output.empty() ? 0.0
         : std::sqrt(squaredEnergy / static_cast<double>(output.size()));
     stats.latencySamples = latency;
-    stats.scheduler = scheduler.stats();
+    stats.scheduler = aggregateSchedulerStats;
     stats.renderer = renderer.stats();
     return true;
 }
@@ -866,6 +879,13 @@ int main(int argc, char** argv)
               << "accepted_voiced_frame_ratio=" << stats.acceptedFrameRatio << '\n'
               << "scheduled_grains=" << stats.scheduledEvents << '\n'
               << "rendered_grains=" << stats.renderer.renderedGrains << '\n'
+              << "scheduler_input_marks_accepted=" << stats.scheduler.acceptedInputMarks << '\n'
+              << "scheduler_input_marks_rejected=" << stats.scheduler.rejectedInputMarks << '\n'
+              << "scheduler_duplicate_marks=" << stats.scheduler.duplicateInputMarks << '\n'
+              << "scheduler_scheduled_grains=" << stats.scheduler.scheduledGrains << '\n'
+              << "scheduler_late_marks=" << stats.scheduler.lateSynthesisMarks << '\n'
+              << "scheduler_queue_overflows=" << stats.scheduler.queueOverflows << '\n'
+              << "scheduler_timeline_discontinuities=" << stats.scheduler.timelineDiscontinuities << '\n'
               << "unrendered_events=" << stats.eventsNotRendered << '\n'
               << "boundary_events_skipped=" << stats.boundaryEventsSkipped << '\n'
               << "late_grains=" << stats.renderer.lateGrains << '\n'
