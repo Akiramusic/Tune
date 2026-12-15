@@ -983,7 +983,7 @@ bool runSelfTest(std::string& error)
               << "PSOLA formant probe input_F1_F2=" << formantInputRatio
               << " reference_output_F1_F2=" << formantReferenceRatio
               << " psola_output_F1_F2=" << formantPsolaRatio
-              << " relative_ratio_error=" << formantRatioError << '\\n';
+              << " relative_ratio_error=" << formantRatioError << '\n';
 
     std::vector<float> dynamicOutput;
     PsolaRenderStats dynamicStats;
