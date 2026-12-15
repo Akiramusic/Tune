@@ -494,7 +494,8 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         // Portamento protection attacks quickly while the singer is sliding and
         // releases more gently when the pitch settles. Only automatic correction
         // is attenuated; explicit phrase and per-note edits remain authoritative.
-        const float desiredPortamentoProtection = hardTuneMode
+        const bool instantTune = hardTuneMode || retuneSpeedMs <= 0.01f;
+        const float desiredPortamentoProtection = instantTune
             ? 0.0f : portamentoProtectionTarget;
         const float glideTransitionMs = desiredPortamentoProtection > smoothedPortamentoProtection
             ? 12.0f : 48.0f;
