@@ -93,6 +93,8 @@ int main() {
         event.sourcePeriodBeforeSamples = static_cast<float>(inputPeriod);
         event.sourcePeriodAfterSamples = static_cast<float>(inputPeriod);
         event.synthesisPeriodSamples = static_cast<float>(inputPeriod);
+        event.synthesisPeriodBeforeSamples = static_cast<float>(inputPeriod);
+        event.synthesisPeriodAfterSamples = static_cast<float>(inputPeriod);
         event.pitchRatio = 1.0f;
         event.sequence = static_cast<std::uint64_t>(mark);
     }
@@ -150,6 +152,8 @@ int main() {
         event.sourcePeriodBeforeSamples = static_cast<float>(inputPeriod);
         event.sourcePeriodAfterSamples = static_cast<float>(inputPeriod);
         event.synthesisPeriodSamples = static_cast<float>(synthesisPeriod);
+        event.synthesisPeriodBeforeSamples = static_cast<float>(synthesisPeriod);
+        event.synthesisPeriodAfterSamples = static_cast<float>(synthesisPeriod);
         event.pitchRatio = 2.0f;
         event.sequence = static_cast<std::uint64_t>(i);
     }
@@ -193,6 +197,8 @@ int main() {
         event.sourcePeriodBeforeSamples = static_cast<float>(inputPeriod);
         event.sourcePeriodAfterSamples = static_cast<float>(inputPeriod);
         event.synthesisPeriodSamples = static_cast<float>(lowerSynthesisPeriod);
+        event.synthesisPeriodBeforeSamples = static_cast<float>(lowerSynthesisPeriod);
+        event.synthesisPeriodAfterSamples = static_cast<float>(lowerSynthesisPeriod);
         event.pitchRatio = 0.5f;
         event.sequence = static_cast<std::uint64_t>(i);
     }
