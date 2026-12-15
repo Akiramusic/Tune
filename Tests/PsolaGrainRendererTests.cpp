@@ -152,6 +152,41 @@ int main() {
     ok &= check(octaveCovered > 5000,
                 "overlap-add maintains continuous coverage through the shifted region");
 
+    // A 0.5x pitch drop spaces synthesis marks twice as far apart and
+    // skips source cycles. The renderer must preserve the expected 110 Hz tone.
+    octaveRenderer.reset();
+    ok &= check(octaveRenderer.pushInputBlock(monoInput, 1, 0, inputLength),
+                "downward renderer receives a fresh source timeline");
+    std::array<spirit::PsolaGrainEvent, 32> downwardEvents {};
+    const double lowerSynthesisPeriod = inputPeriod * 2.0;
+    for (int i = 0; i < 24; ++i) {
+        auto& event = downwardEvents[static_cast<std::size_t>(i)];
+        event.outputMarkSample = firstOutputMark
+            + static_cast<double>(i) * lowerSynthesisPeriod;
+        const double sourceTime = event.outputMarkSample - static_cast<double>(latency);
+        const double nearestCycle = std::round((sourceTime - firstSourceMark) / inputPeriod);
+        event.sourceMarkSample = firstSourceMark + nearestCycle * inputPeriod;
+        event.sourcePeriodSamples = static_cast<float>(inputPeriod);
+        event.synthesisPeriodSamples = static_cast<float>(lowerSynthesisPeriod);
+        event.pitchRatio = 0.5f;
+        event.sequence = static_cast<std::uint64_t>(i);
+    }
+    ok &= check(octaveRenderer.renderGrains(downwardEvents.data(), 24),
+                "downward PSOLA sequence skips source cycles and renders");
+    std::array<float, 12000> downwardOutput {};
+    std::array<float, 12000> downwardCoverage {};
+    float* downwardOutputPointers[1] { downwardOutput.data() };
+    ok &= check(octaveRenderer.renderOutputBlock(0, static_cast<int>(downwardOutput.size()),
+                                                 downwardOutputPointers, 1,
+                                                 downwardCoverage.data()),
+                "downward renderer emits its delayed output");
+    const double halvedFrequency = estimatePositiveCrossingFrequency(
+        downwardOutput.data(), 3000, 6000, sampleRate);
+    const double halvedCents = halvedFrequency > 0.0
+        ? 1200.0 * std::log2(halvedFrequency / 110.0) : 1.0e9;
+    ok &= check(halvedFrequency > 0.0 && std::abs(halvedCents) < 30.0,
+                "skipping input cycles produces the expected octave drop");
+
     // Invalid and late events must be rejected without writing into emitted audio.
     auto invalidEvent = octaveEvents[0];
     invalidEvent.sourceMarkSample = std::numeric_limits<double>::quiet_NaN();
