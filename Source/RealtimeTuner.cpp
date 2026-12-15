@@ -1,6 +1,7 @@
 #include "RealtimeTuner.h"
 #include "TransportTimeline.h"
 #include "PitchMotion.h"
+#include "VocalTransientGuard.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,7 @@ namespace spirit
 void RealtimeTuner::prepare(double sampleRate, int /*maximumBlockSize*/, int channels)
 {
     sampleRateHz = std::max(8000.0, sampleRate);
+    transientGuard.prepare(sampleRateHz);
     decimationFactor = std::max(1, static_cast<int>(std::ceil(sampleRateHz / 24000.0)));
     analysisRateHz = sampleRateHz / static_cast<double>(decimationFactor);
     channelCount = juce::jlimit(1, maximumChannels, channels);
@@ -87,6 +89,8 @@ void RealtimeTuner::reset() noexcept
     smoothedHumanizeMs = 0.0f;
     vocalVoicingTarget = 0.0f;
     smoothedVocalVoicing = 0.0f;
+    transientGuard.reset();
+    smoothedTransientProtection = 0.0f;
     shifter.reset();
 }
 
@@ -123,6 +127,8 @@ void RealtimeTuner::resetPitchTracking() noexcept
     smoothedHumanizeMs = 0.0f;
     vocalVoicingTarget = 0.0f;
     smoothedVocalVoicing = 0.0f;
+    transientGuard.reset();
+    smoothedTransientProtection = 0.0f;
 }
 
 void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float tracking,
@@ -407,6 +413,7 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
     {
         const int chunkSamples = std::min(processingChunkSize, samples - offset);
         const std::uint64_t chunkStartSample = sampleClock;
+        float chunkTransientProtection = 0.0f;
 
         // Analyse one channel to avoid phase cancellation. Smooth channel energy
         // and require a clear 1.5x advantage before switching, preventing the
@@ -438,6 +445,8 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         for (int i = 0; i < chunkSamples; ++i)
         {
             const float input = analysisSource[i];
+            chunkTransientProtection = std::max(
+                chunkTransientProtection, transientGuard.process(input));
             antiAliasHistory[static_cast<std::size_t>(antiAliasWritePosition)] = input;
             antiAliasWritePosition = (antiAliasWritePosition + 1) % antiAliasTaps;
             ++decimationCounter;
@@ -488,6 +497,15 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
                 }
             }
         }
+
+        // Preserve short broadband/high-frequency articulation attacks without
+        // creating a latency-mismatched dry path. The transient detector runs
+        // sample-by-sample; its chunk peak gets a fast attack and slower release.
+        const float transientTransitionMs = chunkTransientProtection > smoothedTransientProtection
+            ? 2.0f : 28.0f;
+        smoothedTransientProtection = smoothOnePole(
+            smoothedTransientProtection, chunkTransientProtection,
+            chunkSamples, sampleRateHz, transientTransitionMs);
 
         // Humanize should ease in on sustained notes instead of changing the
         // correction time constant abruptly at the 250 ms sustain threshold.
@@ -583,7 +601,10 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
         // Apply consonant protection after the musical retune envelope. This
         // lets unvoiced material return to neutral quickly even when the user's
         // Retune Speed is intentionally slow for sustained vowels.
-        const float outputCorrection = smoothedCorrection * smoothedVocalVoicing;
+        const float articulationWeight = 1.0f
+            - 0.85f * std::clamp(smoothedTransientProtection, 0.0f, 1.0f);
+        const float outputCorrection = smoothedCorrection
+            * smoothedVocalVoicing * articulationWeight;
         shifter.setTransposeSemitones(outputCorrection);
 
         const float clampedFormant = std::clamp(formantSemitones + 2.0f * hyperpopAmount, -12.0f, 12.0f);
