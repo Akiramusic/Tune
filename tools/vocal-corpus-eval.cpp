@@ -608,7 +608,6 @@ bool evaluate(const WavAudio& audio, const std::vector<Annotation>& annotations,
     }
 
     PitchEngine detector;
-    float preferredMidi = -1.0f;
     const int decimationFactor = std::max(1, static_cast<int>(
         std::ceil(audio.sampleRate / 24000.0)));
     constexpr double firGroupDelaySamples = 31.0;
@@ -620,13 +619,12 @@ bool evaluate(const WavAudio& audio, const std::vector<Annotation>& annotations,
         FrameResult frame;
         // The realtime ring fills 2048 analysis samples and updates every 256.
         // PitchEngine's YIN kernel currently consumes its first 1024 samples.
+        // Mirror the production RealtimeTuner path: use the frame-local YIN
+        // result rather than recursively feeding a possibly octave-wrong F0
+        // estimate back as the next frame's prior.
         frame.pitch = detector.analyse(
             analysis.data() + start, analysisFrameSamples, analysisSampleRate,
-            key, scale, 0.0f, tracking, 55.0f, 1200.0f, preferredMidi);
-        if (frame.pitch.voiced)
-            preferredMidi = frame.pitch.midiNote;
-        else
-            preferredMidi = -1.0f;
+            key, scale, 0.0f, tracking, 55.0f, 1200.0f, -1.0f);
 
         const double representedHostSample =
             (static_cast<double>(start) + 0.5 * PitchEngine::windowSize)
