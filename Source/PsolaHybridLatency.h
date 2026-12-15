@@ -156,8 +156,20 @@ public:
                                   psolaLeft, psolaRight, aligned))
             return false;
 
-        output.weights = transition.advanceSample();
         output.bothPathsPrimed = aligned.signalsmithPrimed && aligned.psolaPrimed;
+        if (!output.bothPathsPrimed) {
+            // Never advance a transition while either delay history still
+            // contains warm-up zeros. Keep the existing path selected until
+            // both branches represent the same valid host-time sample.
+            output.weights = {
+                1.0f, 0.0f, PsolaHybridMode::signalsmithOnly
+            };
+            output.left = aligned.signalsmithLeft;
+            output.right = channelCount_ > 1 ? aligned.signalsmithRight : 0.0f;
+            return true;
+        }
+
+        output.weights = transition.advanceSample();
         output.left = PsolaHybridTransition::mixSample(
             aligned.signalsmithLeft, aligned.psolaLeft, output.weights);
         output.right = channelCount_ > 1
