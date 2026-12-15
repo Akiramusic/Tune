@@ -65,7 +65,7 @@ Until those gates pass, Signalsmith remains the default shifter. The goal is to 
 - Retain fractional sample positions and report average period, average correlation, RMS period variation and maximum period deviation.
 - Reject non-finite, insufficient-energy and weakly correlated material.
 
-The analyzer is not connected to `RealtimeTuner` and does not change the active shifter. Its first synthetic test matrix covers a clean 220 Hz tone, a harmonic-rich 110 Hz voice, a 220→240 Hz glide, noise-only input and non-finite samples. Passing these cases is only a foundation; real-vocal pitch marks, creaky voice and voiced/unvoiced boundaries remain unvalidated.
+The analyzer is available in an opt-in diagnostic capture path inside `RealtimeTuner`, disabled by default, and it does not change the active shifter. Its frame-level synthetic test matrix covers a clean 220 Hz tone, a harmonic-rich 110 Hz voice, a 220→240 Hz glide, noise-only input and non-finite samples. Passing these cases is only a foundation; real-vocal pitch marks, creaky voice and voiced/unvoiced boundaries remain unvalidated.
 
 ### Complementary PSOLA grain windows
 
@@ -129,3 +129,14 @@ RealtimeTuner now records the absolute host sample that closes each decimation i
 The clock is reset together with the decimator and pitch-tracking state on host seeks, loops or transport discontinuities. It also counts unexpected gaps in the decimated timestamp sequence. Unit tests reproduce factor-two and factor-eight clocks, validate the exact FIR delay and frame start mapping, and verify discontinuity/reset handling.
 
 The full correlation-based PSOLA mark capture inside RealtimeTuner is available only through the CMake option SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE, which defaults to OFF. This avoids adding an unprofiled correlation pass to the production audio callback. Enabling it is an analysis-only profiling experiment; it does not route PSOLA audio, alter the active Signalsmith shifter or change the plugin's reported latency.
+
+
+## Streaming PSOLA pitch-mark quality gate
+
+Source/PsolaMarkQualityGate.h validates each analysis frame before its marks are sent to the scheduler. It checks a minimum mark count, finite and strictly increasing positions, period range, minimum normalized-correlation quality, adjacent-cycle jumps, robust period spread, residual jitter after removing a linear period trend, agreement against the independent YIN F0 estimate and the expected absolute host-frame hop. A polarity change or host timeline jump is rejected rather than spliced into the current grain stream.
+
+The gate deliberately separates **valid pitch motion** from **bad marks**. It labels stable, vibrato-like, portamento-like and complex period motion for diagnostics, but does not reject a frame merely because its period changes smoothly or oscillates. Linear-trend removal prevents a smooth glide from being counted as random cycle jitter; the vibrato classifier permits modest net drift so vibrato with an underlying phrase bend is not mislabelled as a simple portamento.
+
+The optional RealtimeTuner capture path now evaluates the analyzer frame through this gate before publishing any marks to PsolaPitchMarkAdapter. The path remains behind SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE=ON; it is OFF in normal plugin builds until its worst-case CPU use is measured. Passing the gate only authorizes marks for experimental scheduling. It does **not** mean the renderer should be activated: source mark accuracy, formant preservation, grain-boundary quality and realtime CPU headroom still require objective and listening validation with real vocals.
+
+SpiritTune_PsolaMarkQualityTests cover stable periodic frames, vibrato with modest drift, monotonic portamento, low correlation, an abrupt cycle slip, octave disagreement against YIN, polarity flips, unvoiced frames, timestamp discontinuities and safe re-anchoring.
