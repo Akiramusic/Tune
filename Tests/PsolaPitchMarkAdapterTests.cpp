@@ -56,6 +56,26 @@ int main() {
     ok &= check(std::abs(analysisClock.frameStartHostSamplePosition(1024) - 2922.0) < 1.0e-9,
                 "analysis clock accounts for every decimated frame interval");
 
+    spirit::PsolaAnalysisClock directClock;
+    ok &= check(directClock.prepare(1, 0)
+                    && directClock.recordDecimatedSample(8191),
+                "non-decimated analysis clock prepares without FIR group delay");
+    ok &= check(std::abs(directClock.latestEffectiveHostSamplePosition() - 8191.0) < 1.0e-9
+                    && std::abs(directClock.frameStartHostSamplePosition(1024) - 7168.0) < 1.0e-9,
+                "factor-one clock preserves the exact host-sample timeline");
+
+
+    spirit::PsolaGrainScheduler emptyClockScheduler;
+    spirit::PsolaPitchMarkAdapter emptyClockAdapter;
+    ok &= check(emptyClockScheduler.prepare(48000.0, 5000),
+                "empty-clock scheduler prepares");
+    spirit::PsolaAnalysisClock emptyClock;
+    ok &= check(emptyClock.prepare(2, 31),
+                "empty clock prepares before its first decimated sample");
+    ok &= check(!emptyClockAdapter.pushFrame(clockFrame, 1024, emptyClock,
+                                               emptyClockScheduler),
+                "adapter rejects a frame until the decimator has produced a timestamp");
+
     spirit::PsolaGrainScheduler clockScheduler;
     ok &= check(clockScheduler.prepare(48000.0, 5000),
                 "scheduler prepares for clock-mapped marks");
