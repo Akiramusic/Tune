@@ -77,7 +77,9 @@ private:
     static constexpr float highPassCutoffHz = 3000.0f;
     static constexpr float highBandAttackMs = 0.8f;
     static constexpr float highBandReleaseMs = 22.0f;
-    static constexpr float fullBandAttackMs = 5.0f;
+    // Track short broadband bursts promptly so the high-band share does not
+    // remain artificially elevated long after a plosive has ended.
+    static constexpr float fullBandAttackMs = 3.0f;
     static constexpr float fullBandReleaseMs = 50.0f;
     static constexpr float minimumEnvelope = 1.0e-5f;
     static constexpr float minimumHighBandShare = 0.28f;
