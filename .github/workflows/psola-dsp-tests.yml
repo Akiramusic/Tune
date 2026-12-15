@@ -36,14 +36,19 @@ jobs:
             Tests/PsolaHybridLatencyTests.cpp
             Tests/PsolaHybridPhaseProbeTests.cpp
             Tests/PsolaShadowEngineTests.cpp
+            Tests/PitchEngineTests.cpp
           )
 
           for source in "${sources[@]}"; do
             name="$(basename "${source%.cpp}")"
+            extra_sources=()
+            if [[ "${source}" == "Tests/PitchEngineTests.cpp" ]]; then
+              extra_sources+=(Source/PitchEngine.cpp)
+            fi
             echo "::group::Compile ${name}"
             clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror \
               -fsanitize=address,undefined -fno-omit-frame-pointer \
-              "${source}" -o "build/psola-tests/${name}"
+              "${source}" "${extra_sources[@]}" -o "build/psola-tests/${name}"
             echo "::endgroup::"
           done
 
