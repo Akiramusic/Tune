@@ -48,6 +48,7 @@ target_sources(SpiritTune PRIVATE
     Source/VocalTransientGuard.h
     Source/PitchMarkAnalyzer.h
     Source/PsolaWindow.h
+        Source/PsolaGrainScheduler.h
     Source/RealtimeTuner.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -78,6 +79,7 @@ if(BUILD_TESTING)
         Source/VocalTransientGuard.h
         Source/PitchMarkAnalyzer.h
         Source/PsolaWindow.h
+        Source/PsolaGrainScheduler.h
         Source/PitchEngine.cpp
     )
     target_compile_features(SpiritTune_PitchTests PRIVATE cxx_std_17)
@@ -86,6 +88,7 @@ if(BUILD_TESTING)
         Tests/PitchShiftQualityTests.cpp
         Source/PitchMarkAnalyzer.h
         Source/PsolaWindow.h
+        Source/PsolaGrainScheduler.h
         Source/PitchEngine.cpp
     )
     target_compile_features(SpiritTune_ShifterQualityTests PRIVATE cxx_std_17)
@@ -94,4 +97,11 @@ if(BUILD_TESTING)
     )
     target_link_libraries(SpiritTune_ShifterQualityTests PRIVATE signalsmith-stretch)
     add_test(NAME SpiritTune_ShifterQualityTests COMMAND SpiritTune_ShifterQualityTests)
+
+    add_executable(SpiritTune_PsolaSchedulerTests
+        Tests/PsolaGrainSchedulerTests.cpp
+        Source/PsolaGrainScheduler.h
+    )
+    target_compile_features(SpiritTune_PsolaSchedulerTests PRIVATE cxx_std_17)
+    add_test(NAME SpiritTune_PsolaSchedulerTests COMMAND SpiritTune_PsolaSchedulerTests)
 endif()
