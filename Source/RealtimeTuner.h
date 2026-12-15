@@ -115,6 +115,8 @@ private:
     float smoothedCorrection = 0.0f;
     float smoothedFormantSemitones = 0.0f;
     float smoothedHumanizeMs = 0.0f;
+    float vocalVoicingTarget = 0.0f;
+    float smoothedVocalVoicing = 0.0f;
     float portamentoProtectionTarget = 0.0f;
     float smoothedPortamentoProtection = 0.0f;
     PitchMotionTracker pitchMotionTracker;
