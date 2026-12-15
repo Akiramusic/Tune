@@ -22,7 +22,8 @@ void RealtimeTuner::prepare(double sampleRate, int /*maximumBlockSize*/, int cha
     psolaPitchMarkAdapter.reset();
     psolaMarkQualityGate.prepare(
         analysisRateHz, static_cast<std::uint32_t>(decimationFactor),
-        static_cast<std::uint32_t>(analysisInterval));
+        static_cast<std::uint32_t>(analysisInterval),
+        static_cast<std::uint32_t>(analysisFrame.size()));
 
     // Windowed-sinc FIR low-pass before decimation. The cutoff is 90% of the
     // post-decimation Nyquist frequency; a Blackman window controls stop-band
