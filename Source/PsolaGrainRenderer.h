@@ -156,7 +156,7 @@ public:
                 + static_cast<double>(ringCapacity - 4u)
             || destinationLast < destinationFirst
             || destinationLast > static_cast<double>(
-                std::numeric_limits<std::uint64_t>::max() - 4u)) {
+                std::numeric_limits<std::int64_t>::max() - 4)) {
             ++stats_.futureOverflowGrains;
             return false;
         }
@@ -311,7 +311,7 @@ private:
         const double baseDouble = std::floor(position);
         if (baseDouble < 1.0
             || baseDouble > static_cast<double>(
-                std::numeric_limits<std::uint64_t>::max() - 3u))
+                std::numeric_limits<std::int64_t>::max() - 3))
             return false;
 
         const auto base = static_cast<std::uint64_t>(baseDouble);
