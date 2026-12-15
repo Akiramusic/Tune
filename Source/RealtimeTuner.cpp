@@ -1,5 +1,6 @@
 #include "RealtimeTuner.h"
 #include "TransportTimeline.h"
+#include "PitchMotion.h"
 
 #include <algorithm>
 #include <cmath>
@@ -80,6 +81,10 @@ void RealtimeTuner::reset() noexcept
     vibratoDeviationHistory.fill(0.0f);
     vibratoHistoryWritePosition = 0;
     vibratoHistoryCount = 0;
+    pitchMotionTracker.reset();
+    portamentoProtectionTarget = 0.0f;
+    smoothedPortamentoProtection = 0.0f;
+    smoothedHumanizeMs = 0.0f;
     shifter.reset();
 }
 
@@ -110,6 +115,10 @@ void RealtimeTuner::resetPitchTracking() noexcept
     vibratoDeviationHistory.fill(0.0f);
     vibratoHistoryWritePosition = 0;
     vibratoHistoryCount = 0;
+    pitchMotionTracker.reset();
+    portamentoProtectionTarget = 0.0f;
+    smoothedPortamentoProtection = 0.0f;
+    smoothedHumanizeMs = 0.0f;
 }
 
 void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float tracking,
@@ -124,6 +133,11 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
                                    minimumHz, maximumHz, lastTrackedMidiNote);
     if (latestPitch.voiced)
     {
+        const auto pitchMotion = pitchMotionTracker.push(
+            latestPitch.midiNote,
+            static_cast<float>(analysisInterval) / static_cast<float>(analysisRateHz));
+        portamentoProtectionTarget = pitchMotion.portamento
+            ? pitchMotion.correctionProtection : 0.0f;
         samplesSinceVoice = 0;
         lastTrackedMidiNote = latestPitch.midiNote;
         // Keep the audio target and the editor's note identity on the same
@@ -199,7 +213,14 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
         targetCorrection = stableCorrection - preservedMotion;
         hasTarget = true;
     }
-    else if (hasTarget && samplesSinceVoice > static_cast<int>(sampleRateHz * 0.08))
+    else
+    {
+        pitchMotionTracker.reset();
+        portamentoProtectionTarget = 0.0f;
+    }
+
+    if (!latestPitch.voiced && hasTarget
+        && samplesSinceVoice > static_cast<int>(sampleRateHz * 0.08))
     {
         targetCorrection = 0.0f;
         activeTargetNote = -1.0f;
@@ -459,10 +480,33 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
             }
         }
 
-        const float humanizeMs = sustainedNoteSamples > static_cast<int>(analysisRateHz * 0.25)
-            ? std::clamp(humanize, 0.0f, 100.0f) * 0.8f : 0.0f;
+        // Humanize should ease in on sustained notes instead of changing the
+        // correction time constant abruptly at the 250 ms sustain threshold.
+        const float desiredHumanizeMs = !hardTuneMode
+            && sustainedNoteSamples > static_cast<int>(analysisRateHz * 0.25)
+                ? std::clamp(humanize, 0.0f, 100.0f) * 0.8f : 0.0f;
+        const float humanizeTransitionMs = desiredHumanizeMs > smoothedHumanizeMs
+            ? 35.0f : 18.0f;
+        const float humanizeCoefficient = std::exp(
+            -static_cast<float>(chunkSamples)
+            / (static_cast<float>(sampleRateHz) * humanizeTransitionMs * 0.001f));
+        smoothedHumanizeMs = desiredHumanizeMs
+            + humanizeCoefficient * (smoothedHumanizeMs - desiredHumanizeMs);
+
+        // Portamento protection attacks quickly while the singer is sliding and
+        // releases more gently when the pitch settles. Only automatic correction
+        // is attenuated; explicit phrase and per-note edits remain authoritative.
+        const float glideTransitionMs = portamentoProtectionTarget > smoothedPortamentoProtection
+            ? 12.0f : 48.0f;
+        const float glideCoefficient = std::exp(
+            -static_cast<float>(chunkSamples)
+            / (static_cast<float>(sampleRateHz) * glideTransitionMs * 0.001f));
+        smoothedPortamentoProtection = portamentoProtectionTarget
+            + glideCoefficient * (smoothedPortamentoProtection - portamentoProtectionTarget);
+
         const float effectiveRetuneMs = hardTuneMode ? 0.0f
-            : std::clamp(retuneSpeedMs, 0.0f, 100.0f) * hyperpopTightening + humanizeMs;
+            : std::clamp(retuneSpeedMs, 0.0f, 100.0f) * hyperpopTightening
+                + smoothedHumanizeMs;
 
         float manualNoteOffset = 0.0f;
         const int activeMidi = juce::roundToInt(activeTargetNote);
@@ -502,8 +546,10 @@ void RealtimeTuner::process(juce::AudioBuffer<float>& audio,
 
         // A bypassed phrase is left at its detected pitch: neither automatic
         // scale correction nor manual offsets are applied to that note.
+        const float portamentoAwareCorrection = targetCorrection
+            * (1.0f - std::clamp(smoothedPortamentoProtection, 0.0f, 0.65f));
         const float requestedCorrection = phraseBypassed
-            ? 0.0f : targetCorrection + manualNoteOffset + phraseOffset;
+            ? 0.0f : portamentoAwareCorrection + manualNoteOffset + phraseOffset;
 
         if (effectiveRetuneMs <= 0.01f)
         {
