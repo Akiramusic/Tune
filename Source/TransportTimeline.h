@@ -26,6 +26,25 @@ inline bool ppqRangeContains(double position, double start, double end) noexcept
         && position <= end + ppqBoundaryTolerance;
 }
 
+// Musical phrase edits use half-open intervals [start, end). This gives
+// adjacent notes one shared boundary without both edits claiming that beat.
+inline bool ppqPhraseContains(double position, double start, double end) noexcept
+{
+    return std::isfinite(position) && std::isfinite(start) && std::isfinite(end)
+        && end > start && position >= start && position < end;
+}
+
+inline double midpointPpq(double a, double b) noexcept
+{
+    return std::isfinite(a) && std::isfinite(b) && b >= a
+        ? a + (b - a) * 0.5 : std::numeric_limits<double>::quiet_NaN();
+}
+
+inline std::uint64_t midpointSample(std::uint64_t a, std::uint64_t b) noexcept
+{
+    return a <= b ? a + (b - a) / 2 : a;
+}
+
 
 inline bool phraseEditRangeContains(bool ppqAnchored,
                                     double positionPpq,
@@ -37,7 +56,7 @@ inline bool phraseEditRangeContains(bool ppqAnchored,
     // Never degrade a musical edit to its stale sample snapshot when the host
     // temporarily withholds PPQ/BPM. Legacy edits remain sample anchored.
     if (ppqAnchored)
-        return ppqRangeContains(positionPpq, startPpq, endPpq);
+        return ppqPhraseContains(positionPpq, startPpq, endPpq);
 
     return endSample >= startSample
         && positionSample >= startSample && positionSample <= endSample;
