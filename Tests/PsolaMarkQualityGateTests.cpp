@@ -1,0 +1,166 @@
+#include "../Source/PsolaMarkQualityGate.h"
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <limits>
+
+namespace {
+constexpr double pi = 3.1415926535897932384626433832795;
+
+bool check(bool condition, const char* message) {
+    if (!condition) std::cerr << "FAILED: " << message << '\n';
+    return condition;
+}
+
+spirit::PitchMarkAnalysis makeFrame(const std::array<float, 24>& periods,
+                                    std::size_t periodCount,
+                                    float correlation = 0.96f,
+                                    int polarity = 1) {
+    spirit::PitchMarkAnalysis frame;
+    frame.count = periodCount + 1;
+    frame.positions[0] = 32.25f;
+    double total = 0.0;
+    for (std::size_t i = 0; i < periodCount; ++i) {
+        total += periods[i];
+        frame.positions[i + 1] = frame.positions[i] + periods[i];
+    }
+    frame.averagePeriodSamples = static_cast<float>(total / static_cast<double>(periodCount));
+    frame.averageCorrelation = correlation;
+    frame.slopePolarity = polarity;
+    frame.valid = periodCount >= 1;
+    return frame;
+}
+
+std::array<float, 24> constantPeriods(float period) {
+    std::array<float, 24> values {};
+    values.fill(period);
+    return values;
+}
+}
+
+int main() {
+    bool ok = true;
+    constexpr double analysisRate = 24000.0;
+    constexpr double baseFrequency = 220.0;
+    constexpr float basePeriod = static_cast<float>(analysisRate / baseFrequency);
+    constexpr std::size_t periodCount = 20;
+
+    spirit::PsolaMarkQualityGate gate;
+    ok &= check(!gate.prepare(0.0, 2, 256),
+                "quality gate rejects an invalid analysis sample rate");
+    ok &= check(gate.prepare(analysisRate, 2, 256),
+                "quality gate prepares for the decimated analysis clock");
+
+    auto stableFrame = makeFrame(constantPeriods(basePeriod), periodCount);
+    const auto stable = gate.evaluate(stableFrame, 220.0f, 10000.0, true);
+    ok &= check(stable.accepted && stable.rejection == spirit::PsolaMarkRejectReason::none,
+                "stable periodic vowel marks pass the quality gate");
+    ok &= check(stable.motion == spirit::PsolaMarkMotion::stable,
+                "constant-period marks are classified as stable");
+    ok &= check(stable.confidence > 0.80f,
+                "clean correlated marks receive high confidence");
+    ok &= check(std::abs(stable.medianPeriodSamples - basePeriod) < 0.01f,
+                "quality statistics retain the median source period");
+
+    // A frame containing cyclical period modulation should be allowed through.
+    // The gate labels the motion but must not treat real vibrato as bad marks.
+    std::array<float, 24> vibratoPeriods {};
+    for (std::size_t i = 0; i < periodCount; ++i) {
+        const double phase = 2.0 * pi * static_cast<double>(i) / 10.0;
+        vibratoPeriods[i] = basePeriod
+            * static_cast<float>(1.0 + 0.035 * std::sin(phase));
+    }
+    const auto vibratoFrame = makeFrame(vibratoPeriods, periodCount, 0.93f);
+    const auto vibrato = gate.evaluate(vibratoFrame, 220.0f, 10512.0, true);
+    ok &= check(vibrato.accepted,
+                "periodic vibrato does not cause otherwise good marks to be rejected");
+    ok &= check(vibrato.motion == spirit::PsolaMarkMotion::vibratoLike,
+                "alternating period movement is labelled vibrato-like");
+
+    // Smooth, monotonic period change is a portamento, not a cycle slip.
+    std::array<float, 24> glidePeriods {};
+    for (std::size_t i = 0; i < periodCount; ++i)
+        glidePeriods[i] = 117.0f - 17.0f
+            * static_cast<float>(i) / static_cast<float>(periodCount - 1);
+    const auto glideFrame = makeFrame(glidePeriods, periodCount, 0.94f);
+    const float glideDetectorHz = static_cast<float>(
+        analysisRate / static_cast<double>(glideFrame.averagePeriodSamples));
+    const auto glide = gate.evaluate(glideFrame, glideDetectorHz, 11024.0, true);
+    ok &= check(glide.accepted,
+                "smooth portamento is retained instead of being treated as jitter");
+    ok &= check(glide.motion == spirit::PsolaMarkMotion::portamentoLike,
+                "monotonic period trend is labelled portamento-like");
+
+    auto lowCorrelationFrame = makeFrame(constantPeriods(basePeriod), periodCount, 0.35f);
+    const auto lowCorrelation = gate.evaluate(lowCorrelationFrame, 220.0f, 11536.0, true);
+    ok &= check(!lowCorrelation.accepted
+                    && lowCorrelation.rejection == spirit::PsolaMarkRejectReason::weakCorrelation,
+                "weak periodic correlation is rejected");
+
+    auto brokenPeriods = constantPeriods(basePeriod);
+    brokenPeriods[8] = basePeriod * 1.28f;
+    const auto brokenFrame = makeFrame(brokenPeriods, periodCount);
+    const auto broken = gate.evaluate(brokenFrame, 220.0f, 12048.0, true);
+    ok &= check(!broken.accepted
+                    && broken.rejection == spirit::PsolaMarkRejectReason::excessiveCycleStep,
+                "an abrupt cycle slip is rejected before it reaches the scheduler");
+
+    auto octaveMismatchFrame = makeFrame(constantPeriods(basePeriod), periodCount);
+    const auto octaveMismatch = gate.evaluate(octaveMismatchFrame, 440.0f, 12560.0, true);
+    ok &= check(!octaveMismatch.accepted
+                    && octaveMismatch.rejection == spirit::PsolaMarkRejectReason::detectorDisagreement,
+                "one-octave disagreement with the independent F0 estimate is rejected");
+
+    auto polarityFrame = makeFrame(constantPeriods(basePeriod), periodCount, 0.96f, -1);
+    const auto polarity = gate.evaluate(polarityFrame, 220.0f, 13072.0, true);
+    ok &= check(!polarity.accepted
+                    && polarity.rejection == spirit::PsolaMarkRejectReason::polarityChange,
+                "phase-polarity flips cannot silently splice unrelated waveform edges");
+
+    const auto unvoiced = gate.evaluate(stableFrame, 220.0f, 13584.0, false);
+    ok &= check(!unvoiced.accepted
+                    && unvoiced.rejection == spirit::PsolaMarkRejectReason::unvoiced,
+                "unvoiced frames are excluded from PSOLA without inventing pitch marks");
+
+    const auto resumed = gate.evaluate(stableFrame, 220.0f, 14096.0, true);
+    ok &= check(resumed.accepted,
+                "the first stable voiced frame after an unvoiced interval can resume cleanly");
+
+    const auto discontinuity = gate.evaluate(stableFrame, 220.0f, 16000.0, true);
+    ok &= check(!discontinuity.accepted
+                    && discontinuity.rejection == spirit::PsolaMarkRejectReason::timelineDiscontinuity,
+                "unexpected analysis-frame timestamp jumps are rejected");
+    const auto afterDiscontinuity = gate.evaluate(stableFrame, 220.0f, 16512.0, true);
+    ok &= check(afterDiscontinuity.accepted,
+                "quality gate re-anchors and resumes on the next contiguous host frame");
+
+    auto tooFewMarks = stableFrame;
+    tooFewMarks.count = 2;
+    const auto insufficient = gate.evaluate(tooFewMarks, 220.0f, 17024.0, true);
+    ok &= check(!insufficient.accepted
+                    && insufficient.rejection == spirit::PsolaMarkRejectReason::insufficientMarks,
+                "a one-period fragment cannot seed a PSOLA grain stream");
+
+    auto nonFiniteFrame = stableFrame;
+    nonFiniteFrame.positions[4] = std::numeric_limits<float>::quiet_NaN();
+    const auto invalid = gate.evaluate(nonFiniteFrame, 220.0f, 17536.0, true);
+    ok &= check(!invalid.accepted
+                    && invalid.rejection == spirit::PsolaMarkRejectReason::invalidFrame,
+                "non-finite marks are rejected before period calculations");
+
+    const auto& stats = gate.stats();
+    ok &= check(stats.acceptedFrames >= 5,
+                "quality gate diagnostics count accepted stable and moving frames");
+    ok &= check(stats.weakCorrelation == 1 && stats.excessiveCycleSteps == 1
+                    && stats.detectorDisagreements == 1 && stats.polarityChanges == 1,
+                "quality gate diagnostics count distinct mark failure classes");
+    ok &= check(stats.timelineDiscontinuities == 1 && stats.unvoicedFrames == 1,
+                "quality gate diagnostics count transport gaps and unvoiced intervals");
+
+    if (!ok)
+        return 1;
+    std::cout << "SPIRIT TUNE PSOLA mark quality tests passed\n";
+    return 0;
+}
