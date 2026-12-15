@@ -14,6 +14,8 @@ struct PsolaGrainEvent {
     float sourcePeriodBeforeSamples = 0.0f;
     float sourcePeriodAfterSamples = 0.0f;
     float synthesisPeriodSamples = 0.0f;
+    float synthesisPeriodBeforeSamples = 0.0f;
+    float synthesisPeriodAfterSamples = 0.0f;
     float pitchRatio = 1.0f;
     std::uint64_t sequence = 0;
 };
@@ -51,7 +53,7 @@ public:
         head_ = count_ = 0;
         anchored_ = hasBlockClock_ = false;
         nextOutput_ = 0.0;
-        synthesisPeriod_ = inputPeriod_ = 0.0f;
+        synthesisPeriod_ = lastScheduledSynthesisPeriod_ = inputPeriod_ = 0.0f;
         lastInput_ = lastSelected_ = invalidPosition;
         expectedBlockStart_ = sequence_ = 0;
         stats_ = {};
@@ -117,7 +119,7 @@ public:
             ++stats_.timelineDiscontinuities;
             nextOutput_ = static_cast<double>(eventBlockStart) + latencySamples_;
             anchored_ = count_ > 0;
-            synthesisPeriod_ = 0.0f;
+            synthesisPeriod_ = lastScheduledSynthesisPeriod_ = 0.0f;
             lastSelected_ = invalidPosition;
         }
         expectedBlockStart_ = expectedBlockEnd;
@@ -137,6 +139,7 @@ public:
         if (nextOutput_ < static_cast<double>(eventBlockStart)) {
             nextOutput_ = static_cast<double>(eventBlockStart) + latencySamples_;
             lastSelected_ = invalidPosition;
+            lastScheduledSynthesisPeriod_ = 0.0f;
         }
 
         std::size_t written = 0;
@@ -163,9 +166,13 @@ public:
             event.sourcePeriodBeforeSamples = sourcePeriodBefore;
             event.sourcePeriodAfterSamples = sourcePeriodAfter;
             event.synthesisPeriodSamples = synthesisPeriod_;
+            event.synthesisPeriodBeforeSamples = lastScheduledSynthesisPeriod_ > 0.0f
+                ? lastScheduledSynthesisPeriod_ : synthesisPeriod_;
+            event.synthesisPeriodAfterSamples = synthesisPeriod_;
             event.pitchRatio = event.sourcePeriodSamples / synthesisPeriod_;
             event.sequence = sequence_++;
             lastSelected_ = sourceMark;
+            lastScheduledSynthesisPeriod_ = synthesisPeriod_;
             ++stats_.scheduledGrains;
             nextOutput_ += synthesisPeriod_;
             prune(sourceTime);
@@ -280,7 +287,9 @@ private:
     std::size_t head_ = 0, count_ = 0;
     bool anchored_ = false, hasBlockClock_ = false;
     double nextOutput_ = 0.0;
-    float synthesisPeriod_ = 0.0f, inputPeriod_ = 0.0f;
+    float synthesisPeriod_ = 0.0f;
+    float lastScheduledSynthesisPeriod_ = 0.0f;
+    float inputPeriod_ = 0.0f;
     double lastInput_ = invalidPosition, lastSelected_ = invalidPosition;
     std::uint64_t expectedBlockStart_ = 0, sequence_ = 0;
     PsolaGrainSchedulerStats stats_ {};
