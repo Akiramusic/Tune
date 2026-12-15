@@ -40,6 +40,7 @@ int main() {
     std::uint64_t blockStart = 0;
     std::size_t totalEvents = 0;
     double previousOutput = -1.0, previousSource = -1.0;
+    bool reusedInputCycleForUpShift = false;
     for (int block = 0; block < 80; ++block) {
         const auto written = scheduler.scheduleBlock(blockStart, 256,
             static_cast<float>(sourcePeriod * 0.5), events.data(), events.size());
@@ -52,6 +53,8 @@ int main() {
                         "synthesis phase remains continuous and increasing across blocks");
             ok &= check(event.sourceMarkSample + 1.0e-6 >= previousSource,
                         "selected input cycles never move backwards");
+            reusedInputCycleForUpShift = reusedInputCycleForUpShift
+                || std::abs(event.sourceMarkSample - previousSource) < 0.01;
             ok &= check(std::abs((event.outputMarkSample - event.sourceMarkSample) - 1200.0)
                             <= sourcePeriod * 0.55 + 0.1,
                         "source-to-output alignment remains within latency plus nearest-cycle error");
@@ -64,6 +67,8 @@ int main() {
         blockStart += 256;
     }
     ok &= check(totalEvents > 100, "scheduler sustains events through many host blocks");
+    ok &= check(reusedInputCycleForUpShift,
+                "upward pitch shift reuses a source cycle when synthesis marks are denser");
     ok &= check(scheduler.stats().scheduledGrains == totalEvents,
                 "scheduled-grain counter matches emitted events");
     ok &= check(scheduler.stats().duplicateInputMarks == 2,
@@ -112,6 +117,7 @@ int main() {
         scheduler.pushInputMark(120000.25 + static_cast<double>(i) * sourcePeriod);
     std::uint64_t downBlock = 121200;
     bool foundDownwardRatio = false;
+    bool skippedInputCycleForDownShift = false;
     double previousDownSource = -1.0;
     for (int block = 0; block < 12; ++block) {
         const auto written = scheduler.scheduleBlock(downBlock, 256,
@@ -119,6 +125,9 @@ int main() {
         for (std::size_t i = 0; i < written; ++i) {
             ok &= check(events[i].sourceMarkSample >= previousDownSource,
                         "downward shift source marks remain monotonic");
+            skippedInputCycleForDownShift = skippedInputCycleForDownShift
+                || (previousDownSource >= 0.0
+                    && events[i].sourceMarkSample - previousDownSource > sourcePeriod * 1.2);
             previousDownSource = events[i].sourceMarkSample;
             foundDownwardRatio = foundDownwardRatio
                 || (events[i].pitchRatio > 0.5f && events[i].pitchRatio < 0.8f);
@@ -126,6 +135,8 @@ int main() {
         downBlock += 256;
     }
     ok &= check(foundDownwardRatio, "sparser synthesis marks lower the pitch ratio");
+    ok &= check(skippedInputCycleForDownShift,
+                "downward pitch shift skips source cycles when synthesis marks are sparser");
 
     scheduler.reset();
     for (std::size_t i = 0; i < spirit::PsolaGrainScheduler::markCapacity + 20; ++i)
