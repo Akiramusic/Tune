@@ -6,6 +6,7 @@
 #include "VocalTransientGuard.h"
 #include "PsolaAnalysisClock.h"
 #include "PsolaPitchMarkAdapter.h"
+#include "PsolaPitchMarkTracker.h"
 #include "PsolaMarkQualityGate.h"
 #include "signalsmith-stretch.h"
 
@@ -72,6 +73,7 @@ private:
     PsolaAnalysisClock psolaAnalysisClock;
     PsolaGrainScheduler psolaGrainScheduler;
     PsolaPitchMarkAdapter psolaPitchMarkAdapter;
+    PsolaPitchMarkTracker psolaPitchMarkTracker;
     PsolaMarkQualityGate psolaMarkQualityGate;
     int analysisWritePosition = 0;
     int samplesUntilAnalysis = analysisInterval;
