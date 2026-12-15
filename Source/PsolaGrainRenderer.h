@@ -116,17 +116,27 @@ public:
             return false;
         }
 
-        const double halfWindow = 0.5 * (
-            static_cast<double>(event.sourcePeriodSamples)
-            + static_cast<double>(event.synthesisPeriodSamples));
-        if (!std::isfinite(halfWindow) || halfWindow < 4.0
-            || halfWindow > maximumHalfWindowSamples_) {
+        // TD-PSOLA uses separate left/right support. Each side is bounded by
+        // the smaller adjacent source period and the local synthesis period,
+        // avoiding a symmetric average that can smear skipped/repeated cycles.
+        const double sourcePeriodBefore = event.sourcePeriodBeforeSamples > 0.0f
+            ? event.sourcePeriodBeforeSamples : event.sourcePeriodSamples;
+        const double sourcePeriodAfter = event.sourcePeriodAfterSamples > 0.0f
+            ? event.sourcePeriodAfterSamples : event.sourcePeriodSamples;
+        const double leftHalfWindow = std::min(
+            sourcePeriodBefore, static_cast<double>(event.synthesisPeriodSamples));
+        const double rightHalfWindow = std::min(
+            sourcePeriodAfter, static_cast<double>(event.synthesisPeriodSamples));
+        if (!std::isfinite(leftHalfWindow) || !std::isfinite(rightHalfWindow)
+            || leftHalfWindow < 4.0 || rightHalfWindow < 4.0
+            || leftHalfWindow > maximumHalfWindowSamples_
+            || rightHalfWindow > maximumHalfWindowSamples_) {
             ++stats_.rejectedGrains;
             return false;
         }
 
-        const double sourceFirst = event.sourceMarkSample - halfWindow;
-        const double sourceLast = event.sourceMarkSample + halfWindow;
+        const double sourceFirst = event.sourceMarkSample - leftHalfWindow;
+        const double sourceLast = event.sourceMarkSample + rightHalfWindow;
         if (sourceFirst < 2.0
             || sourceLast + 2.0 >= static_cast<double>(inputWriteEnd_)) {
             ++stats_.unavailableSourceGrains;
@@ -146,8 +156,8 @@ public:
             return false;
         }
 
-        const double destinationFirst = std::ceil(event.outputMarkSample - halfWindow);
-        const double destinationLast = std::floor(event.outputMarkSample + halfWindow);
+        const double destinationFirst = std::ceil(event.outputMarkSample - leftHalfWindow);
+        const double destinationLast = std::floor(event.outputMarkSample + rightHalfWindow);
         if (destinationFirst < static_cast<double>(outputReadCursor_)) {
             ++stats_.lateGrains;
             return false;
@@ -167,7 +177,9 @@ public:
 
         for (std::uint64_t destination = firstSample; destination <= lastSample; ++destination) {
             const double offset = static_cast<double>(destination) - event.outputMarkSample;
-            const double normalized = offset / halfWindow;
+            const double activeHalfWindow = offset < 0.0
+                ? leftHalfWindow : rightHalfWindow;
+            const double normalized = offset / activeHalfWindow;
             if (std::abs(normalized) >= 1.0)
                 continue;
 
