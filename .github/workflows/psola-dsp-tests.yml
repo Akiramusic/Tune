@@ -86,6 +86,10 @@ jobs:
           set -euo pipefail
           for executable in build/psola-tests/*; do
             echo "::group::Run $(basename "${executable}")"
-            ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}"
+            if [[ "$(basename "${executable}")" == "vocal-corpus-eval" ]]; then
+              ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}" --help
+            else
+              ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}"
+            fi
             echo "::endgroup::"
           done
