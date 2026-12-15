@@ -131,6 +131,9 @@ jobs:
               vocal-corpus-eval|vocal-psola-diagnostic|vocal-corpus-render)
                 ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}" --help
                 ;;
+              vocal-psola-render-release|vocal-psola-diagnostic-release|vocal-corpus-render-release)
+                "${executable}" --help
+                ;;
               *)
                 ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}"
                 ;;
