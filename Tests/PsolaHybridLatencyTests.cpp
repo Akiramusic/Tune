@@ -1,0 +1,168 @@
+#include "../Source/PsolaHybridLatency.h"
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+
+namespace {
+bool check(bool condition, const char* message) {
+    if (!condition)
+        std::cerr << "FAILED: " << message << '\n';
+    return condition;
+}
+
+spirit::PsolaMarkQuality goodQuality() {
+    spirit::PsolaMarkQuality quality;
+    quality.accepted = true;
+    quality.rejection = spirit::PsolaMarkRejectReason::none;
+    quality.motion = spirit::PsolaMarkMotion::stable;
+    quality.confidence = 0.95f;
+    return quality;
+}
+
+void armPsola(spirit::PsolaHybridTransition& transition,
+              std::uint32_t fadeSamples = 1u) {
+    const auto quality = goodQuality();
+    for (int i = 0; i < 4; ++i)
+        transition.observe(quality, true, 0.0f, true, true, true);
+    for (std::uint32_t i = 0; i < fadeSamples; ++i)
+        transition.advanceSample();
+}
+}
+
+int main() {
+    bool ok = true;
+
+    spirit::PsolaHybridLatencyPlan plan;
+    ok &= check(plan.prepare(48000.0, 1024, 512, 384, 240),
+                "creates a common latency plan from measured engine and PSOLA look-ahead");
+    ok &= check(plan.psolaRequiredSamples == 512u + 2u * 384u + 240u,
+                "PSOLA latency includes analysis look-ahead, both grain supports and future marks");
+    ok &= check(plan.commonOutputLatencySamples == plan.psolaRequiredSamples,
+                "the slower PSOLA path defines the common host latency in this fixture");
+    ok &= check(plan.signalsmithCompensationSamples
+                    == plan.commonOutputLatencySamples - 1024u
+                    && plan.psolaCompensationSamples == 0u,
+                "only the faster Signalsmith branch receives extra delay");
+    ok &= check(plan.pathsAreAligned(),
+                "both branch latency sums equal the common output latency");
+
+    spirit::PsolaHybridLatencyPlan reversePlan;
+    ok &= check(reversePlan.prepare(48000.0, 4096, 128, 64, 32),
+                "supports the case where Signalsmith is the intrinsically slower engine");
+    ok &= check(reversePlan.commonOutputLatencySamples == 4096u
+                    && reversePlan.psolaCompensationSamples == 4096u - 288u
+                    && reversePlan.signalsmithCompensationSamples == 0u,
+                "only the faster PSOLA branch is delayed in the reverse-latency case");
+
+    spirit::PsolaHybridLatencyPlan invalid;
+    ok &= check(!invalid.prepare(0.0, 1024, 512, 384, 240),
+                "rejects an invalid host sample rate");
+    ok &= check(!invalid.prepare(48000.0, 1024, 0, 0, 0),
+                "rejects a PSOLA latency plan without grain support");
+    ok &= check(!invalid.prepare(384000.0, 1000, 32760, 13964, 7680),
+                "refuses a worst-case configuration beyond the bounded delay budget");
+    ok &= check(!invalid.prepare(48000.0, 1024, 512, 384, 240, 70000),
+                "refuses compensation buffers beyond their fixed capacity");
+
+    // Two equal impulses arrive from engines with different intrinsic latency.
+    // The faster branch is delayed so both impulses reach this mixer together.
+    spirit::PsolaHybridLatencyPlan shortPlan;
+    ok &= check(shortPlan.prepare(48000.0, 100, 40, 20, 10),
+                "prepares the impulse-alignment fixture");
+    ok &= check(shortPlan.psolaRequiredSamples == 90u
+                    && shortPlan.signalsmithCompensationSamples == 0u
+                    && shortPlan.psolaCompensationSamples == 10u,
+                "selects the exact ten-sample PSOLA compensation delay");
+
+    spirit::PsolaHybridTransition transition;
+    ok &= check(transition.prepare(48000.0, 4, 2, 1.0f, 1.0f),
+                "prepares the sample mixer");
+    armPsola(transition);
+
+    spirit::PsolaHybridAlignedMixer mixer;
+    ok &= check(mixer.prepare(shortPlan, 2),
+                "prepares a stereo aligned mixer from a validated plan");
+
+    float before = 0.0f;
+    float atAlignment = 0.0f;
+    float after = 0.0f;
+    spirit::PsolaHybridAlignedOutput output;
+    for (std::uint32_t sample = 0; sample <= 102; ++sample) {
+        const float signalsmith = sample == 100u ? 1.0f : 0.0f;
+        const float psola = sample == 90u ? 1.0f : 0.0f;
+        ok &= check(mixer.processSample(
+            signalsmith, signalsmith * 0.5f,
+            psola, psola * 0.25f, transition, output),
+            "processes the sample through the fixed-capacity aligner");
+        if (sample == 99u)
+            before = output.left;
+        if (sample == 100u) {
+            atAlignment = output.left;
+            ok &= check(output.bothPathsPrimed,
+                        "both branch delay histories are primed at the common output time");
+        }
+        if (sample == 101u)
+            after = output.left;
+    }
+    ok &= check(std::abs(before) < 1.0e-7f && std::abs(atAlignment - 1.0f) < 1.0e-5f
+                    && std::abs(after) < 1.0e-7f,
+                "the unequal-latency impulses sum at one exact output sample without a double hit");
+    ok &= check(std::abs(output.right) < 1.0e-7f,
+                "the final right-channel frame returns to silence");
+
+    // Reverse compensation direction: delay Signalsmith, not PSOLA.
+    spirit::PsolaHybridTransition reverseTransition;
+    ok &= check(reverseTransition.prepare(48000.0, 4, 2, 1.0f, 1.0f),
+                "prepares reverse-direction mixer");
+    armPsola(reverseTransition);
+    spirit::PsolaHybridAlignedMixer reverseMixer;
+    ok &= check(reverseMixer.prepare(reversePlan, 1),
+                "prepares mono mixer for the reverse-latency case");
+    float reverseAtAlignment = 0.0f;
+    for (std::uint32_t sample = 0; sample <= 4098; ++sample) {
+        const float signalsmith = sample == 4096u ? 1.0f : 0.0f;
+        const float psola = sample == 288u ? 1.0f : 0.0f;
+        ok &= check(reverseMixer.processSample(
+            signalsmith, 0.0f, psola, 0.0f,
+            reverseTransition, output),
+            "processes reverse compensation direction");
+        if (sample == 4096u)
+            reverseAtAlignment = output.left;
+    }
+    ok &= check(std::abs(reverseAtAlignment - 1.0f) < 1.0e-5f,
+                "the faster PSOLA branch is delayed to the slower Signalsmith branch");
+
+    // Reset must invalidate old ring samples without a large memory clear.
+    mixer.reset();
+    spirit::PsolaHybridTransition resetTransition;
+    ok &= check(resetTransition.prepare(48000.0, 4, 2, 1.0f, 1.0f),
+                "prepares reset fixture");
+    armPsola(resetTransition);
+    ok &= check(mixer.processSample(0.0f, 0.0f, 0.0f, 0.0f,
+                                    resetTransition, output),
+                "processes after reset");
+    ok &= check(std::abs(output.left) < 1.0e-7f,
+                "reset prevents samples from the previous timeline leaking into output");
+    ok &= check(mixer.stats().nonFiniteInputs == 0 && mixer.stats().resets >= 2,
+                "mixer diagnostics report finite inputs and resets");
+
+    spirit::PsolaHybridTransition finiteTransition;
+    ok &= check(finiteTransition.prepare(48000.0), "prepares non-finite input fixture");
+    spirit::PsolaHybridAlignedMixer finiteMixer;
+    ok &= check(finiteMixer.prepare(shortPlan, 1), "prepares non-finite input mixer");
+    ok &= check(finiteMixer.processSample(
+                    std::numeric_limits<float>::quiet_NaN(), 0.0f,
+                    std::numeric_limits<float>::infinity(), 0.0f,
+                    finiteTransition, output),
+                "accepts and sanitizes non-finite samples");
+    ok &= check(finiteMixer.stats().nonFiniteInputs == 2
+                    && std::isfinite(output.left),
+                "non-finite path values are replaced with zero and counted");
+
+    if (!ok)
+        return 1;
+    std::cout << "SPIRIT TUNE hybrid latency alignment tests passed\n";
+    return 0;
+}
