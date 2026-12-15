@@ -208,6 +208,30 @@ int main()
                     "Signalsmith reports a positive processing latency");
     }
 
+    // Neutral processing must retain the input pitch, and downward
+    // corrections must be as well-behaved as upward corrections.
+    constexpr double directionRate = 48000.0;
+    const auto directionInput = makeSine(directionRate, inputFrequency);
+    const auto unity = render(directionInput, directionRate, 0.0f,
+                              8000.0f, inputFrequency, true);
+    const auto downward = render(directionInput, directionRate, -5.0f,
+                                 8000.0f, inputFrequency, true);
+    const auto unityPitch = analysePitch(unity.samples, directionRate,
+                                         static_cast<std::size_t>(directionRate * 0.30));
+    const auto downwardPitch = analysePitch(downward.samples, directionRate,
+                                            static_cast<std::size_t>(directionRate * 0.30));
+    const double unityCents = unityPitch.voiced
+        ? 1200.0 * std::log2(static_cast<double>(unityPitch.frequencyHz) / inputFrequency)
+        : 1.0e9;
+    const double expectedDownward = inputFrequency * std::pow(2.0, -5.0 / 12.0);
+    const double downwardCents = downwardPitch.voiced
+        ? 1200.0 * std::log2(static_cast<double>(downwardPitch.frequencyHz) / expectedDownward)
+        : 1.0e9;
+    ok &= check(unityPitch.voiced && std::abs(unityCents) < 15.0,
+                "zero-shift processing preserves the original vocal pitch");
+    ok &= check(downwardPitch.voiced && std::abs(downwardCents) < 35.0,
+                "downward vocal pitch correction remains accurate");
+
     // Validate the documented tonality-limit map above 8 kHz. Lower vocal
     // fundamentals still receive the requested semitone ratio, while upper
     // partials approach a constant frequency offset instead of moving by the
