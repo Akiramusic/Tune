@@ -77,15 +77,16 @@ int main() {
                 "selects the exact ten-sample PSOLA compensation delay");
 
     spirit::PsolaHybridTransition transition;
-    ok &= check(transition.prepare(48000.0, 4, 2, 1.0f, 1.0f),
+    ok &= check(transition.prepare(48000.0, 4, 2, 250.0f, 12.0f),
                 "prepares the sample mixer");
-    armPsola(transition);
+    armPsola(transition, 6000u);
 
     spirit::PsolaHybridAlignedMixer mixer;
     ok &= check(mixer.prepare(shortPlan, 2),
                 "prepares a stereo aligned mixer from a validated plan");
 
     float before = 0.0f;
+    float atSourceImpulse = 0.0f;
     float atAlignment = 0.0f;
     float after = 0.0f;
     spirit::PsolaHybridAlignedOutput output;
@@ -96,6 +97,8 @@ int main() {
             signalsmith, signalsmith * 0.5f,
             psola, psola * 0.25f, transition, output),
             "processes the sample through the fixed-capacity aligner");
+        if (sample == 90u)
+            atSourceImpulse = output.left;
         if (sample == 99u)
             before = output.left;
         if (sample == 100u) {
@@ -106,20 +109,23 @@ int main() {
         if (sample == 101u)
             after = output.left;
     }
-    ok &= check(std::abs(before) < 1.0e-7f && std::abs(atAlignment - 1.0f) < 1.0e-5f
+    ok &= check(std::abs(atSourceImpulse) < 1.0e-7f
+                    && std::abs(before) < 1.0e-7f
+                    && std::abs(atAlignment - 1.0f) < 1.0e-5f
                     && std::abs(after) < 1.0e-7f,
-                "the unequal-latency impulses sum at one exact output sample without a double hit");
+                "the two unequal-latency impulses overlap at one output sample with unity summed gain");
     ok &= check(std::abs(output.right) < 1.0e-7f,
                 "the final right-channel frame returns to silence");
 
     // Reverse compensation direction: delay Signalsmith, not PSOLA.
     spirit::PsolaHybridTransition reverseTransition;
-    ok &= check(reverseTransition.prepare(48000.0, 4, 2, 1.0f, 1.0f),
+    ok &= check(reverseTransition.prepare(48000.0, 4, 2, 250.0f, 12.0f),
                 "prepares reverse-direction mixer");
-    armPsola(reverseTransition);
+    armPsola(reverseTransition, 6000u);
     spirit::PsolaHybridAlignedMixer reverseMixer;
     ok &= check(reverseMixer.prepare(reversePlan, 1),
                 "prepares mono mixer for the reverse-latency case");
+    float reverseBeforeAlignment = 0.0f;
     float reverseAtAlignment = 0.0f;
     for (std::uint32_t sample = 0; sample <= 4098; ++sample) {
         const float signalsmith = sample == 4096u ? 1.0f : 0.0f;
@@ -128,10 +134,13 @@ int main() {
             signalsmith, 0.0f, psola, 0.0f,
             reverseTransition, output),
             "processes reverse compensation direction");
+        if (sample == 4095u)
+            reverseBeforeAlignment = output.left;
         if (sample == 4096u)
             reverseAtAlignment = output.left;
     }
-    ok &= check(std::abs(reverseAtAlignment - 1.0f) < 1.0e-5f,
+    ok &= check(std::abs(reverseBeforeAlignment) < 1.0e-7f
+                    && std::abs(reverseAtAlignment - 1.0f) < 1.0e-5f,
                 "the faster PSOLA branch is delayed to the slower Signalsmith branch");
 
     // Reset must invalidate old ring samples without a large memory clear.
