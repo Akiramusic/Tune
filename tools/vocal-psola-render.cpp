@@ -731,6 +731,127 @@ bool runSelfTest(std::string& error)
     const double lateCentsError = lateFrequency > 0.0
         ? std::abs(1200.0 * std::log2(lateFrequency / 220.0)) : 1.0e9;
 
+    // Dynamic voiced material: a rising portamento with 5 Hz vibrato. The
+    // phase-integrated source gives the scheduler fractional, non-uniform
+    // source marks rather than an ideal constant-period pulse train.
+    std::vector<double> dynamicPhase(frames + 1u, 0.0);
+    std::vector<float> dynamicSource(frames, 0.0f);
+    const auto sourceFrequencyAt = [](double time) noexcept
+    {
+        constexpr double twoPi = 6.28318530717958647692;
+        return 178.0 + 42.0 * time + 4.5 * std::sin(twoPi * 5.0 * time);
+    };
+    for (std::size_t i = 0; i < frames; ++i)
+    {
+        const double time = static_cast<double>(i) / sampleRate;
+        dynamicPhase[i + 1u] = dynamicPhase[i] + sourceFrequencyAt(time) / sampleRate;
+        const double cycle = dynamicPhase[i] - std::floor(dynamicPhase[i]);
+        const double distance = std::min(cycle, 1.0 - cycle);
+        const double glottalPulse = std::exp(
+            -0.5 * distance * distance / (0.038 * 0.038));
+        const double returnWave = std::exp(
+            -0.5 * (cycle - 0.48) * (cycle - 0.48) / (0.17 * 0.17));
+        dynamicSource[i] = static_cast<float>(0.82 * glottalPulse - 0.11 * returnWave);
+    }
+
+    MarkSegment dynamicSegment;
+    for (std::uint64_t cycle = 1;
+         static_cast<double>(cycle) < dynamicPhase.back(); ++cycle)
+    {
+        const auto upper = std::lower_bound(
+            dynamicPhase.begin(), dynamicPhase.end(), static_cast<double>(cycle));
+        if (upper == dynamicPhase.end() || upper == dynamicPhase.begin())
+            continue;
+        const auto upperIndex = static_cast<std::size_t>(
+            std::distance(dynamicPhase.begin(), upper));
+        const double phaseBefore = dynamicPhase[upperIndex - 1u];
+        const double phaseAfter = dynamicPhase[upperIndex];
+        const double phaseSpan = phaseAfter - phaseBefore;
+        if (!std::isfinite(phaseSpan) || phaseSpan <= 0.0)
+            continue;
+        const double mark = static_cast<double>(upperIndex - 1u)
+            + (static_cast<double>(cycle) - phaseBefore) / phaseSpan;
+        dynamicSegment.marks.push_back(mark);
+        dynamicSegment.correctionSemitones.push_back(7.0f);
+    }
+
+    std::vector<float> dynamicOutput;
+    PsolaRenderStats dynamicStats;
+    if (!renderPsolaOffline(dynamicSource, frames, 1, sampleRate,
+                            { dynamicSegment }, 7.0f, false,
+                            dynamicOutput, dynamicStats, error))
+        return false;
+
+    double dynamicMaximumCentsError = 0.0;
+    constexpr std::array<std::size_t, 5> dynamicProbeCentres {
+        6500u, 14000u, 22000u, 30000u, 37500u
+    };
+    for (const auto centre : dynamicProbeCentres)
+    {
+        constexpr std::size_t halfWindow = 2200u;
+        const auto measuredPeriod = estimatePeriodByAutocorrelation(
+            dynamicOutput, centre - halfWindow, centre + halfWindow, 100, 210);
+        const double measuredFrequency = measuredPeriod > 0.0
+            ? sampleRate / measuredPeriod : 0.0;
+        const double time = static_cast<double>(centre) / sampleRate;
+        const double expectedFrequency = sourceFrequencyAt(time) * std::pow(2.0, 7.0 / 12.0);
+        const double centsError = measuredFrequency > 0.0
+            ? std::abs(1200.0 * std::log2(measuredFrequency / expectedFrequency))
+            : 1.0e9;
+        dynamicMaximumCentsError = std::max(dynamicMaximumCentsError, centsError);
+    }
+
+    // A voiced island surrounded by consonant-like high-frequency material
+    // must leave those unsupported regions sample-identical to the dry input.
+    MarkSegment voicedIsland;
+    for (std::size_t i = 0; i < dynamicSegment.marks.size(); ++i)
+    {
+        const double mark = dynamicSegment.marks[i];
+        if (mark >= 0.30 * sampleRate && mark <= 0.70 * sampleRate)
+        {
+            voicedIsland.marks.push_back(mark);
+            voicedIsland.correctionSemitones.push_back(7.0f);
+        }
+    }
+    std::vector<float> consonantInput = dynamicSource;
+    constexpr double twoPi = 6.28318530717958647692;
+    for (std::size_t i = 0; i < frames; ++i)
+    {
+        const double time = static_cast<double>(i) / sampleRate;
+        if (time < 0.20 || time > 0.80)
+            consonantInput[i] += static_cast<float>(
+                0.12 * std::sin(twoPi * 6900.0 * time)
+                + 0.06 * std::sin(twoPi * 9100.0 * time));
+    }
+
+    std::vector<float> consonantOutput;
+    PsolaRenderStats consonantStats;
+    if (!renderPsolaOffline(consonantInput, frames, 1, sampleRate,
+                            { voicedIsland }, 7.0f, false,
+                            consonantOutput, consonantStats, error))
+        return false;
+
+    double dryRegionErrorEnergy = 0.0;
+    double dryRegionReferenceEnergy = 0.0;
+    for (std::size_t i = 1800u; i < 7800u; ++i)
+    {
+        const double difference = static_cast<double>(consonantOutput[i])
+            - consonantInput[i];
+        dryRegionErrorEnergy += difference * difference;
+        dryRegionReferenceEnergy += static_cast<double>(consonantInput[i])
+            * consonantInput[i];
+    }
+    for (std::size_t i = 36300u; i < 42300u; ++i)
+    {
+        const double difference = static_cast<double>(consonantOutput[i])
+            - consonantInput[i];
+        dryRegionErrorEnergy += difference * difference;
+        dryRegionReferenceEnergy += static_cast<double>(consonantInput[i])
+            * consonantInput[i];
+    }
+    const double dryRegionNrmse = dryRegionReferenceEnergy > 1.0e-12
+        ? std::sqrt(dryRegionErrorEnergy / dryRegionReferenceEnergy) : 1.0e9;
+
     const auto passesQualityChecks = [](const PsolaRenderStats& stats,
                                         double centsError) noexcept
     {
@@ -746,7 +867,14 @@ bool runSelfTest(std::string& error)
         || unityNrmse > 0.03
         || !passesQualityChecks(fixedStats, fixedCentsError)
         || !passesQualityChecks(autoStats, autoCentsError)
-        || !passesQualityChecks(transitionStats, std::max(earlyCentsError, lateCentsError)))
+        || !passesQualityChecks(transitionStats, std::max(earlyCentsError, lateCentsError))
+        || dynamicSegment.marks.size() < 100
+        || !passesQualityChecks(dynamicStats, dynamicMaximumCentsError)
+        || voicedIsland.marks.size() < 30
+        || consonantStats.renderer.renderedGrains < 20
+        || consonantStats.renderer.lateGrains != 0
+        || consonantStats.renderer.unavailableSourceGrains != 0
+        || dryRegionNrmse > 1.0e-7)
     {
         std::ostringstream message;
         message << "PSOLA offline self-test failed: unity_hz=" << unityFrequency
@@ -760,6 +888,10 @@ bool runSelfTest(std::string& error)
                 << " transition_early_cents_error=" << earlyCentsError
                 << " transition_late_hz=" << lateFrequency
                 << " transition_late_cents_error=" << lateCentsError
+                << " dynamic_max_cents_error=" << dynamicMaximumCentsError
+                << " dynamic_marks=" << dynamicSegment.marks.size()
+                << " dry_region_nrmse=" << dryRegionNrmse
+                << " consonant_grains=" << consonantStats.renderer.renderedGrains
                 << " fixed_grains=" << fixedStats.renderer.renderedGrains
                 << " auto_grains=" << autoStats.renderer.renderedGrains
                 << " transition_grains=" << transitionStats.renderer.renderedGrains
