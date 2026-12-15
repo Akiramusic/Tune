@@ -204,3 +204,16 @@ With the shared configuration, the measured synthetic +5-semitone error is 16.7 
 The ten-executable sanitizer workflow passed on commit `c37e5939d25aa5ebcd09bf43ec7dc230851ec00e`: https://github.com/Akiramusic/Tune/actions/runs/49448680790. It compiles the active pitch detector, the Signalsmith quality baseline, and the isolated PSOLA/hybrid tests with Clang 18, `-Wall -Wextra -Wpedantic -Werror`, AddressSanitizer and UndefinedBehaviorSanitizer.
 
 This is not yet a full JUCE/AU/VST3 build: the macOS workflow continues to cancel before its build steps execute. High-rate CPU load, the actual host-reported latency in Ableton, and real-vocal tone/formant quality still need target-Mac and listening validation.
+
+
+## Offline private vocal-corpus evaluator
+
+`tools/vocal-corpus-eval.cpp` is a standalone local CLI for checking the active YIN pitch tracker against manually annotated voice recordings. It reads RIFF/WAVE PCM 16/24/32-bit or IEEE float 32/64-bit audio (1–8 channels, 8–384 kHz), selects the strongest-energy channel, and runs the same 63-tap anti-alias decimator design and 24 kHz maximum analysis-rate policy as the realtime detector frontend. It evaluates 1024-sample YIN windows at 256-sample hops and accepts an optional reference CSV with `time_s,reference_f0_hz,voiced,expected_midi`.
+
+The report can contain per-frame detected F0/MIDI/confidence/target note, annotation coverage, false-positive and false-negative frames, octave errors, median and 95th-percentile absolute cents error, plus target-note error against supplied expected MIDI. The WAV is read from a local path; there is no network or upload operation. Input memory is bounded to 40 million decoded samples.
+
+`Tests/VocalCorpusEvaluationTests.cpp` generates a private temporary stereo PCM16 fixture at 48 kHz, with a 220 Hz vocal tone followed by silence and a matching annotated CSV. It verifies WAV parsing, strongest-channel selection, annotation parsing, F0 error, unvoiced false positives, expected MIDI comparison, CSV report creation and malformed-input handling. Temporary files are removed after the test.
+
+The independent Clang 18 sanitizer workflow now builds and runs twelve executables, including both the evaluator test and a `--help` smoke check for the CLI. All twelve passed with `-Wall -Wextra -Wpedantic -Werror`, AddressSanitizer and UndefinedBehaviorSanitizer on commit `a5fa1563585f68db0dfada168acd023f967c9fa0`: https://github.com/Akiramusic/Tune/actions/runs/49449725807
+
+**Scope limitation:** this tool evaluates raw pitch tracking and the detector's note-target decision. It does not render Signalsmith output or quantify corrected-output F0, formant preservation or naturalness. Those still require a separate offline shifter/processor path and listening tests with private human-vocal recordings. Do not commit voice files or personal annotations to the public repository.
