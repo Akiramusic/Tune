@@ -32,6 +32,8 @@ struct WavAudio
     int selectedChannel = 0;
     std::size_t nonFiniteSamples = 0;
     std::vector<float> mono;
+    // Retained only when a caller explicitly requests channel-preserving I/O.
+    std::vector<float> interleaved;
 };
 
 struct Annotation
@@ -90,7 +92,8 @@ inline std::uint32_t readU32(const unsigned char* p) noexcept
         | (static_cast<std::uint32_t>(p[3]) << 24);
 }
 
-bool readWav(const std::string& path, WavAudio& audio, std::string& error)
+bool readWav(const std::string& path, WavAudio& audio, std::string& error,
+             bool preserveInterleaved = false)
 {
     std::ifstream file(path, std::ios::binary);
     if (!file)
@@ -320,6 +323,8 @@ bool readWav(const std::string& path, WavAudio& audio, std::string& error)
     audio.selectedChannel = selectedChannel;
     audio.nonFiniteSamples = nonFinite;
     audio.mono = std::move(mono);
+    if (preserveInterleaved)
+        audio.interleaved = std::move(interleaved);
     return true;
 }
 
