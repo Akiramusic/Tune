@@ -32,7 +32,8 @@ enum class PsolaMarkRejectReason : std::uint8_t {
     detectorDisagreement,
     timelineDiscontinuity,
     polarityChange,
-    lowConfidence
+    lowConfidence,
+    phaseDiscontinuity
 };
 
 struct PsolaMarkQualityStats {
@@ -50,6 +51,7 @@ struct PsolaMarkQualityStats {
     std::uint64_t timelineDiscontinuities = 0;
     std::uint64_t polarityChanges = 0;
     std::uint64_t lowConfidenceFrames = 0;
+    std::uint64_t phaseDiscontinuities = 0;
 };
 
 struct PsolaMarkQuality {
@@ -74,14 +76,17 @@ public:
     static constexpr std::size_t maximumPeriods = PitchMarkAnalysis::capacity - 1;
 
     bool prepare(double analysisSampleRate, std::uint32_t decimationFactor,
-                 std::uint32_t frameHopAnalysisSamples) noexcept {
+                 std::uint32_t frameHopAnalysisSamples,
+                 std::uint32_t frameLengthAnalysisSamples = 0) noexcept {
         if (!std::isfinite(analysisSampleRate) || analysisSampleRate < 8000.0
             || analysisSampleRate > 96000.0
-            || decimationFactor == 0 || frameHopAnalysisSamples == 0)
+            || decimationFactor == 0 || frameHopAnalysisSamples == 0
+            || (frameLengthAnalysisSamples != 0 && frameLengthAnalysisSamples < 64))
             return false;
         analysisSampleRate_ = analysisSampleRate;
         decimationFactor_ = decimationFactor;
         frameHopAnalysisSamples_ = frameHopAnalysisSamples;
+        frameLengthAnalysisSamples_ = frameLengthAnalysisSamples;
         expectedFrameHopHostSamples_ =
             static_cast<std::uint64_t>(decimationFactor) * frameHopAnalysisSamples;
         minimumPeriodSamples_ = std::max(8.0, analysisSampleRate / 2400.0);
@@ -95,6 +100,9 @@ public:
         hasPreviousFrameTimestamp_ = false;
         previousFrameEndHostSample_ = 0.0;
         expectedSlopePolarity_ = 0;
+        previousFrameMarkCount_ = 0;
+        hasPreviousFrameMarks_ = false;
+        previousFrameStartHostSample_ = previousFrameEndHostSample_ = 0.0;
         stats_ = {};
     }
 
@@ -120,6 +128,8 @@ public:
             if (delta <= 0.0
                 || std::abs(delta - static_cast<double>(expectedFrameHopHostSamples_)) > 0.75) {
                 previousFrameEndHostSample_ = frameEndHostSample;
+                hasPreviousFrameMarks_ = false;
+                previousFrameMarkCount_ = 0;
                 ++stats_.timelineDiscontinuities;
                 result.rejection = PsolaMarkRejectReason::timelineDiscontinuity;
                 return result;
@@ -130,6 +140,8 @@ public:
 
         if (!voiced) {
             expectedSlopePolarity_ = 0;
+            hasPreviousFrameMarks_ = false;
+            previousFrameMarkCount_ = 0;
             result.rejection = PsolaMarkRejectReason::unvoiced;
             ++stats_.unvoicedFrames;
             return result;
@@ -162,6 +174,8 @@ public:
             // Reject this frame, move the expected phase to the newly observed
             // polarity, and let the caller flush the old pending grain stream.
             expectedSlopePolarity_ = analysis.slopePolarity;
+            hasPreviousFrameMarks_ = false;
+            previousFrameMarkCount_ = 0;
             result.rejection = PsolaMarkRejectReason::polarityChange;
             ++stats_.polarityChanges;
             return result;
@@ -329,13 +343,21 @@ public:
         result.confidence = static_cast<float>(
             correlationWeight * jitterWeight * pitchWeight);
         result.accepted = result.confidence >= minimumAcceptedConfidence;
-        result.rejection = result.accepted
-            ? PsolaMarkRejectReason::none
-            : PsolaMarkRejectReason::lowConfidence;
-        if (result.accepted)
-            ++stats_.acceptedFrames;
-        else
+        if (!result.accepted) {
+            result.rejection = PsolaMarkRejectReason::lowConfidence;
             ++stats_.lowConfidenceFrames;
+            return result;
+        }
+
+        if (!checkOverlapPhaseAndStore(analysis, frameEndHostSample, median)) {
+            result.accepted = false;
+            result.rejection = PsolaMarkRejectReason::phaseDiscontinuity;
+            ++stats_.phaseDiscontinuities;
+            return result;
+        }
+
+        result.rejection = PsolaMarkRejectReason::none;
+        ++stats_.acceptedFrames;
         return result;
     }
 
@@ -354,13 +376,104 @@ private:
     static constexpr double minimumPortamentoTrend = 0.015;
     static constexpr double minimumTrendConsistency = 0.75;
     static constexpr double complexMotionExcursion = 0.04;
+    static constexpr double minimumOverlapMatchRatio = 0.70;
+    static constexpr double maximumOverlapRmsPhaseError = 0.06;
+    static constexpr double maximumOverlapPeakPhaseError = 0.14;
+
+    void storeFrameMarks(const PitchMarkAnalysis& analysis,
+                         double frameEndHostSample) noexcept {
+        const double frameSpan = static_cast<double>(frameLengthAnalysisSamples_ - 1)
+                               * static_cast<double>(decimationFactor_);
+        previousFrameStartHostSample_ = frameEndHostSample - frameSpan;
+        previousFrameEndHostSample_ = frameEndHostSample;
+        previousFrameMarkCount_ = analysis.count;
+        for (std::size_t i = 0; i < analysis.count; ++i)
+            previousFrameMarksHost_[i] = previousFrameStartHostSample_
+                + static_cast<double>(analysis.positions[i])
+                    * static_cast<double>(decimationFactor_);
+        hasPreviousFrameMarks_ = true;
+    }
+
+    bool checkOverlapPhaseAndStore(const PitchMarkAnalysis& analysis,
+                                   double frameEndHostSample,
+                                   double medianPeriodAnalysisSamples) noexcept {
+        if (frameLengthAnalysisSamples_ == 0) {
+            return true;
+        }
+
+        const double currentStart = frameEndHostSample
+            - static_cast<double>(frameLengthAnalysisSamples_ - 1)
+                * static_cast<double>(decimationFactor_);
+        const double currentEnd = frameEndHostSample;
+        if (!hasPreviousFrameMarks_ || previousFrameMarkCount_ < 3) {
+            storeFrameMarks(analysis, frameEndHostSample);
+            return true;
+        }
+
+        const double overlapStart = std::max(currentStart, previousFrameStartHostSample_);
+        const double overlapEnd = std::min(currentEnd, previousFrameEndHostSample_);
+        const double periodHostSamples = medianPeriodAnalysisSamples
+                                       * static_cast<double>(decimationFactor_);
+        if (overlapEnd - overlapStart < 2.5 * periodHostSamples) {
+            storeFrameMarks(analysis, frameEndHostSample);
+            return true;
+        }
+
+        std::size_t candidates = 0;
+        std::size_t matches = 0;
+        double squaredPhaseError = 0.0;
+        double maximumPhaseError = 0.0;
+        const double matchTolerance = std::max(1.0, periodHostSamples * 0.12);
+        for (std::size_t i = 0; i < analysis.count; ++i) {
+            const double currentMark = currentStart
+                + static_cast<double>(analysis.positions[i])
+                    * static_cast<double>(decimationFactor_);
+            if (currentMark < overlapStart || currentMark > overlapEnd)
+                continue;
+
+            double nearestError = std::numeric_limits<double>::infinity();
+            for (std::size_t j = 0; j < previousFrameMarkCount_; ++j)
+                nearestError = std::min(nearestError,
+                    std::abs(currentMark - previousFrameMarksHost_[j]));
+
+            ++candidates;
+            squaredPhaseError += nearestError * nearestError;
+            maximumPhaseError = std::max(maximumPhaseError, nearestError);
+            if (nearestError <= matchTolerance)
+                ++matches;
+        }
+
+        const double matchRatio = candidates > 0
+            ? static_cast<double>(matches) / static_cast<double>(candidates) : 1.0;
+        const double rmsPhaseErrorRatio = candidates > 0
+            ? std::sqrt(squaredPhaseError / static_cast<double>(candidates))
+                / periodHostSamples : 0.0;
+        const double maximumPhaseErrorRatio = maximumPhaseError / periodHostSamples;
+        const bool enoughOverlapMarks = candidates >= 3;
+        const bool phaseContinuous = !enoughOverlapMarks
+            || (matchRatio >= minimumOverlapMatchRatio
+                && rmsPhaseErrorRatio <= maximumOverlapRmsPhaseError
+                && maximumPhaseErrorRatio <= maximumOverlapPeakPhaseError);
+
+        // Re-anchor even after a rejected phase jump. The caller flushes the
+        // old scheduler queue; the following frame must now agree with this
+        // newly observed phase before marks are accepted again.
+        storeFrameMarks(analysis, frameEndHostSample);
+        return phaseContinuous;
+    }
 
     double analysisSampleRate_ = 24000.0;
     double minimumPeriodSamples_ = 8.0;
     double maximumPeriodSamples_ = 512.0;
     std::uint32_t decimationFactor_ = 1;
     std::uint32_t frameHopAnalysisSamples_ = 0;
+    std::uint32_t frameLengthAnalysisSamples_ = 0;
     std::uint64_t expectedFrameHopHostSamples_ = 0;
+    std::array<double, PitchMarkAnalysis::capacity> previousFrameMarksHost_ {};
+    std::size_t previousFrameMarkCount_ = 0;
+    bool hasPreviousFrameMarks_ = false;
+    double previousFrameStartHostSample_ = 0.0;
+    double previousFrameEndHostSample_ = 0.0;
     bool prepared_ = false;
     bool hasPreviousFrameTimestamp_ = false;
     double previousFrameEndHostSample_ = 0.0;
