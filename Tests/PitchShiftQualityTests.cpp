@@ -451,12 +451,25 @@ int main()
         metricStart, metricLength, expectedFrequency, 550.0, 900.0);
     const double compensatedF2 = harmonicBandEnergy(vowelCompensated.samples, formantRate,
         metricStart, metricLength, expectedFrequency, 1000.0, 1550.0);
+    const auto vowelReference = makeSyntheticVowel(formantRate, expectedFrequency);
+    const double referenceF1 = harmonicBandEnergy(vowelReference, formantRate, metricStart,
+        metricLength, expectedFrequency, 550.0, 900.0);
+    const double referenceF2 = harmonicBandEnergy(vowelReference, formantRate, metricStart,
+        metricLength, expectedFrequency, 1000.0, 1550.0);
     const double inputRatio = inputF1 / std::max(inputF2, 1.0e-20);
+    const double referenceRatio = referenceF1 / std::max(referenceF2, 1.0e-20);
     const double plainRatio = plainF1 / std::max(plainF2, 1.0e-20);
     const double compensatedRatio = compensatedF1 / std::max(compensatedF2, 1.0e-20);
+    const double plainRelativeRatioError = std::abs(
+        plainRatio / std::max(referenceRatio, 1.0e-20) - 1.0);
+    const double compensatedRelativeRatioError = std::abs(
+        compensatedRatio / std::max(referenceRatio, 1.0e-20) - 1.0);
     std::cout << "formants inputF1F2=" << inputRatio
+              << " referenceOutputF1F2=" << referenceRatio
               << " uncompensatedF1F2=" << plainRatio
               << " compensatedF1F2=" << compensatedRatio
+              << " uncompensatedRelativeRatioError=" << plainRelativeRatioError
+              << " compensatedRelativeRatioError=" << compensatedRelativeRatioError
               << " plainPitchHz=" << plainPitch.frequencyHz
               << " compensatedPitchHz=" << compensatedPitch.frequencyHz << '\n';
     ok &= check(plainPitch.voiced && compensatedPitch.voiced,
