@@ -2,18 +2,51 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cstdlib>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <new>
 
 namespace {
 constexpr double pi = 3.1415926535897932384626433832795;
+std::atomic<bool> trackHeapAllocations { false };
+std::atomic<std::size_t> trackedHeapAllocationCount { 0 };
 
 bool check(bool condition, const char* message) {
     if (!condition)
         std::cerr << "FAILED: " << message << '\n';
     return condition;
 }
+}
+
+void* operator new(std::size_t size) {
+    if (trackHeapAllocations.load(std::memory_order_relaxed))
+        trackedHeapAllocationCount.fetch_add(1, std::memory_order_relaxed);
+    if (void* memory = std::malloc(size == 0 ? 1 : size))
+        return memory;
+    throw std::bad_alloc();
+}
+
+void* operator new[](std::size_t size) {
+    return ::operator new(size);
+}
+
+void operator delete(void* memory) noexcept {
+    std::free(memory);
+}
+
+void operator delete(void* memory, std::size_t) noexcept {
+    std::free(memory);
+}
+
+void operator delete[](void* memory) noexcept {
+    ::operator delete(memory);
+}
+
+void operator delete[](void* memory, std::size_t) noexcept {
+    ::operator delete(memory);
 }
 
 int main() {
@@ -156,6 +189,7 @@ int main() {
     std::size_t stressRatesWithCoverage = 0;
     std::size_t stressTotalBlocks = 0;
     std::size_t stressTotalRenderedGrains = 0;
+    std::size_t stressHeapAllocations = 0;
 
     for (const double rate : stressSampleRates) {
         constexpr std::uint32_t analysisLookAhead = 512;
@@ -219,9 +253,14 @@ int main() {
                 phaseCycles += phaseIncrement;
             }
 
+            trackedHeapAllocationCount.store(0, std::memory_order_relaxed);
+            trackHeapAllocations.store(true, std::memory_order_relaxed);
             const auto report = shadow.processBlock(
                 stressInputs, 2, blockStart, samples,
                 stressMarks.data(), markCount, static_cast<float>(rate / 220.0));
+            trackHeapAllocations.store(false, std::memory_order_relaxed);
+            stressHeapAllocations += trackedHeapAllocationCount.load(
+                std::memory_order_relaxed);
             ok &= check(report.success,
                         "variable-size callback is accepted at every host rate");
             ok &= check(report.outputStartSample == blockStart
@@ -280,6 +319,8 @@ int main() {
                 "all four host sample rates produce valid PSOLA coverage");
     ok &= check(stressTotalBlocks > 300 && stressTotalRenderedGrains > 100,
                 "stress pass exercises hundreds of variable callbacks and grains");
+    ok &= check(stressHeapAllocations == 0,
+                "PSOLA shadow processBlock performs no C++ heap allocations");
 
     if (!ok)
         return 1;
