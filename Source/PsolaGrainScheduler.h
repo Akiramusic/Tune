@@ -148,13 +148,26 @@ public:
             const double lookAhead = std::max(2.0, static_cast<double>(inputPeriod_) * 0.55);
             if (at(count_ - 1) < sourceTime + lookAhead)
                 break; // Wait until both sides of the nearest-mark decision are known.
-            double sourceMark = 0.0;
+            double nearestSourceMark = 0.0;
             float localSourcePeriod = inputPeriod_;
             float sourcePeriodBefore = inputPeriod_;
             float sourcePeriodAfter = inputPeriod_;
-            if (!nearestNonDecreasing(sourceTime, sourceMark, localSourcePeriod,
+            if (!nearestNonDecreasing(sourceTime, nearestSourceMark, localSourcePeriod,
                                       sourcePeriodBefore, sourcePeriodAfter))
                 break;
+
+            // At exact unity, nearest-cycle snapping is unnecessary and damages
+            // waveform transparency: the selected pitch mark can be up to half
+            // a period away from the source time represented by this output
+            // sample. Keep the source/output timelines related by the declared
+            // fixed latency instead. The adjacent real mark intervals are still
+            // retained above for safe, locally bounded grain support.
+            const float unityTolerance = std::max(1.0e-4f, inputPeriod_ * 1.0e-6f);
+            const bool preserveUnityTimeline =
+                std::abs(targetPeriod - inputPeriod_) <= unityTolerance;
+            const double sourceMark = preserveUnityTimeline
+                ? sourceTime : nearestSourceMark;
+
             const float maxStep = std::max(0.20f, synthesisPeriod_ * 0.15f);
             synthesisPeriod_ += std::clamp(targetPeriod - synthesisPeriod_, -maxStep, maxStep);
             synthesisPeriod_ = std::clamp(synthesisPeriod_, minimumPeriodSamples_, maximumPeriodSamples_);
@@ -169,7 +182,8 @@ public:
             event.synthesisPeriodBeforeSamples = lastScheduledSynthesisPeriod_ > 0.0f
                 ? lastScheduledSynthesisPeriod_ : synthesisPeriod_;
             event.synthesisPeriodAfterSamples = synthesisPeriod_;
-            event.pitchRatio = event.sourcePeriodSamples / synthesisPeriod_;
+            event.pitchRatio = preserveUnityTimeline
+                ? 1.0f : event.sourcePeriodSamples / synthesisPeriod_;
             event.sequence = sequence_++;
             lastSelected_ = sourceMark;
             lastScheduledSynthesisPeriod_ = synthesisPeriod_;
