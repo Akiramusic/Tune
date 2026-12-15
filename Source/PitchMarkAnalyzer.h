@@ -14,6 +14,7 @@ struct PitchMarkAnalysis
     std::size_t count = 0;
     float averagePeriodSamples = 0.0f;
     float averageCorrelation = 0.0f;
+    int slopePolarity = 0;
     float periodJitterRmsSamples = 0.0f;
     float maximumPeriodDeviationSamples = 0.0f;
     bool valid = false;
@@ -27,12 +28,14 @@ class PitchMarkAnalyzer final
 {
 public:
     static PitchMarkAnalysis analyse(const float* samples, std::size_t count,
-                                     double sampleRate, float frequencyHz) noexcept
+                                     double sampleRate, float frequencyHz,
+                                     int preferredSlopePolarity = 1) noexcept
     {
         PitchMarkAnalysis result;
         if (samples == nullptr || count < 64
             || !std::isfinite(sampleRate) || sampleRate < 8000.0
-            || !std::isfinite(frequencyHz) || frequencyHz <= 0.0f)
+            || !std::isfinite(frequencyHz) || frequencyHz <= 0.0f
+            || preferredSlopePolarity < -1 || preferredSlopePolarity > 1)
             return result;
 
         for (std::size_t i = 0; i < count; ++i)
@@ -45,22 +48,46 @@ public:
             || initialPeriod > maximumPeriodSamples)
             return result;
 
-        // Place the first mark close to the first full cycle. A steep waveform
-        // edge gives a stable seed; subsequent marks are selected by waveform
-        // similarity rather than by repeatedly choosing the largest derivative.
-        const int seedMinimum = std::max(2, static_cast<int>(std::floor(initialPeriod * 0.72f)));
+        // Search a full cycle of possible phase positions after the template's
+        // required look-behind. Restricting this to a narrow window can miss the
+        // chosen slope polarity when overlapping analysis frames move in phase.
+        const int seedMinimum = std::max(2, static_cast<int>(std::floor(initialPeriod * 0.65f)));
         const int seedMaximum = std::min(
             static_cast<int>(count) - 2,
-            static_cast<int>(std::ceil(initialPeriod * 1.28f)));
+            static_cast<int>(std::ceil(initialPeriod * 1.65f)));
         if (seedMaximum <= seedMinimum)
             return result;
+
+        int slopePolarity = preferredSlopePolarity;
+        if (slopePolarity == 0)
+        {
+            double positiveSlopeEnergy = 0.0;
+            double negativeSlopeEnergy = 0.0;
+            for (int i = seedMinimum; i <= seedMaximum; ++i)
+            {
+                const float slope = samples[static_cast<std::size_t>(i + 1)]
+                                  - samples[static_cast<std::size_t>(i - 1)];
+                positiveSlopeEnergy += static_cast<double>(std::max(0.0f, slope))
+                                     * std::max(0.0f, slope);
+                negativeSlopeEnergy += static_cast<double>(std::max(0.0f, -slope))
+                                     * std::max(0.0f, -slope);
+            }
+            slopePolarity = positiveSlopeEnergy >= negativeSlopeEnergy ? 1 : -1;
+        }
+        result.slopePolarity = slopePolarity;
+
+        const auto slopeAt = [samples, slopePolarity](int index) noexcept
+        {
+            return static_cast<float>(slopePolarity)
+                * (samples[static_cast<std::size_t>(index + 1)]
+                 - samples[static_cast<std::size_t>(index - 1)]);
+        };
 
         int seedIndex = -1;
         float strongestSlope = 0.0f;
         for (int i = seedMinimum; i <= seedMaximum; ++i)
         {
-            const float slope = std::abs(samples[static_cast<std::size_t>(i + 1)]
-                                        - samples[static_cast<std::size_t>(i - 1)]);
+            const float slope = slopeAt(i);
             if (slope > strongestSlope)
             {
                 strongestSlope = slope;
@@ -73,11 +100,6 @@ public:
         float seedPosition = static_cast<float>(seedIndex);
         if (seedIndex > seedMinimum && seedIndex < seedMaximum)
         {
-            const auto slopeAt = [samples](int index) noexcept
-            {
-                return std::abs(samples[static_cast<std::size_t>(index + 1)]
-                              - samples[static_cast<std::size_t>(index - 1)]);
-            };
             const float left = slopeAt(seedIndex - 1);
             const float centre = slopeAt(seedIndex);
             const float right = slopeAt(seedIndex + 1);
@@ -139,6 +161,12 @@ public:
             }
 
             if (bestLag < 0 || bestCorrelation < minimumCorrelation)
+                break;
+
+            // If the analysis window truncated the expected lag search and the
+            // best peak sits at that artificial edge, do not create a false mark.
+            // A later overlapping frame will have the full correlation support.
+            if (searchEnd < lagMaximum && bestLag >= searchEnd - 1)
                 break;
 
             float refinedLag = static_cast<float>(bestLag);
