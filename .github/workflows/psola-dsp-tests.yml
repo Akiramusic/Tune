@@ -91,6 +91,14 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Publish offline PSOLA renderer for private local-vocal validation
+        uses: actions/upload-artifact@v4
+        with:
+          name: spirit-tune-psola-renderer-linux
+          path: build/psola-tests/vocal-psola-render
+          if-no-files-found: error
+          retention-days: 2
+
       - name: Run isolated DSP regressions
         shell: bash
         run: |
