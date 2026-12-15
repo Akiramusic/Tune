@@ -128,6 +128,28 @@ if(BUILD_TESTING)
     add_test(NAME SpiritTune_VocalCorpusEvaluatorTests
              COMMAND SpiritTune_VocalCorpusEvaluatorTests)
 
+    add_executable(SpiritTune_VocalCorpusRenderer
+        tools/vocal-corpus-render.cpp
+        Source/PitchEngine.cpp
+    )
+    target_compile_features(SpiritTune_VocalCorpusRenderer PRIVATE cxx_std_17)
+    target_include_directories(SpiritTune_VocalCorpusRenderer PRIVATE
+        ${signalsmith_stretch_SOURCE_DIR}
+    )
+    target_link_libraries(SpiritTune_VocalCorpusRenderer PRIVATE signalsmith-stretch)
+
+    add_executable(SpiritTune_VocalCorpusRendererTests
+        Tests/VocalCorpusRenderTests.cpp
+        Source/PitchEngine.cpp
+    )
+    target_compile_features(SpiritTune_VocalCorpusRendererTests PRIVATE cxx_std_17)
+    target_include_directories(SpiritTune_VocalCorpusRendererTests PRIVATE
+        ${signalsmith_stretch_SOURCE_DIR}
+    )
+    target_link_libraries(SpiritTune_VocalCorpusRendererTests PRIVATE signalsmith-stretch)
+    add_test(NAME SpiritTune_VocalCorpusRendererTests
+             COMMAND SpiritTune_VocalCorpusRendererTests)
+
     add_executable(SpiritTune_PsolaSchedulerTests
         Tests/PsolaGrainSchedulerTests.cpp
         Source/PsolaGrainScheduler.h
