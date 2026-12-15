@@ -84,3 +84,20 @@ Regression coverage now includes:
 - unity_nrmse and unity_max_abs_error diagnostics when the offline renderer is run with a fixed 0-semitone request.
 
 The Clang AddressSanitizer/UndefinedBehaviorSanitizer workflow passed, including the offline PSOLA self-test, after this change. The reported 0.923 value is the pre-fix real-recording measurement; it has not yet been re-measured on that private recording. A passing synthetic regression is not a substitute for that real-vocal rerun.
+
+
+## Private full-mix validation with En la wii.mp3 (2026-12-15)
+
+A local MP3 upload was decoded to float32 WAV for offline analysis. The source is 134.163 seconds, stereo, 44.1 kHz. Listening confirms that it contains accompaniment and vocal material together; it is not an isolated vocal stem. The audio remained local and was not committed to the repository.
+
+The source diagnostic reported 11,552 analysis frames, 6,594 YIN-voiced frames, 6,391 valid pitch-mark frames and 6,105 quality-accepted frames (92.6% of voiced frames). It reported 195 phase-discontinuity rejections, 41 detector-disagreement rejections, 320 accepted voiced segments, and 18,281 collected marks. The rejected frames also include unvoiced material, which is intentionally not sent through PSOLA.
+
+A fixed 0-semitone PSOLA render processed 17,234 grains with zero late grains, unavailable-source grains, rejected grains, unrendered events, scheduler lateness or timeline discontinuities. Its full-coverage sample ratio was 55.4%; unsupported/partially covered samples retain a dry contribution. Comparing the float32 source and output directly gave unity NRMSE 4.2068e-8 and maximum absolute error 5.9605e-8. This confirms effectively transparent reconstruction on this full-mix file, superseding the earlier pre-fix unity NRMSE of 0.923 for the prior renderer revision.
+
+NaNFor a directional pitch comparison, the original input's accepted YIN-voiced frames were time-matched against each +3 render's YIN estimates. PSOLA had 5,938 matched frames: median measured shift +300.04 cents, median absolute error to +300 cents 7.71 cents, 90th-percentile absolute error 34.23 cents, and 90.4% within +/-35 cents. Signalsmith had 5,860 matched frames: median +304.64 cents, median absolute error 7.10 cents, 90th-percentile absolute error 37.34 cents, and 89.2% within +/-35 cents. These are not ground-truth pitch-accuracy scores: YIN is analysing a complete musical mix without manually annotated vocal F0, so accompaniment and layered sources can influence the measurements. The two results are close and do not establish that one engine sounds better.
+
+The same mark gate applied to the rendered +3 outputs found 5,896 accepted frames / 145 phase-discontinuity rejections on PSOLA output, versus 5,088 accepted frames / 817 phase-discontinuity rejections on Signalsmith output. These are diagnostic eligibility counts on the mixed waveform, not a subjective quality score or proof of improved formants.
+
+The synthetic F1/F2 probe was also aligned to a common reference output envelope: reference F1/F2 = 1.246236; PSOLA output = 1.435548 (15.19% relative ratio error). The existing Signalsmith test gave 0.488 relative error uncompensated and 0.839 with its current formant compensation, using the same coarse ratio metric. This is a useful warning that the current formant-compensation behaviour needs investigation, but the metric samples only two harmonic bands and is not sufficient to claim PSOLA has superior perceived formants. A clean isolated vocal stem and a more robust spectral-envelope measure are still required.
+
+Scope: this recording validates the Unity reconstruction and exercises +3 scheduling on a real mixed recording. It does not validate isolated-vocal formant fidelity, consonant preservation, transition naturalness or the realtime shadow-to-audible hybrid. Signalsmith remains the only active plugin shifter. macOS AU/VST3 build validation is still separate and the current macOS workflow is cancelled before build steps.
