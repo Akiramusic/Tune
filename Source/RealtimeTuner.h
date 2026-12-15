@@ -115,6 +115,7 @@ private:
     float smoothedFormantSemitones = 0.0f;
     float activeTargetNote = -1.0f;
     float pitchCentreMidi = -1.0f;
+    float lastTrackedMidiNote = -1.0f;
     std::array<float, 16> vibratoDeviationHistory {};
     int vibratoHistoryWritePosition = 0;
     int vibratoHistoryCount = 0;
