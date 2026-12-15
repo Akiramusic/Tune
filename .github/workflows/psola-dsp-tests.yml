@@ -35,6 +35,7 @@ jobs:
             Tests/PsolaHybridTransitionTests.cpp
             Tests/PsolaHybridLatencyTests.cpp
             Tests/PsolaHybridPhaseProbeTests.cpp
+            Tests/PsolaShadowEngineTests.cpp
           )
 
           for source in "${sources[@]}"; do
