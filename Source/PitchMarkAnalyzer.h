@@ -71,11 +71,14 @@ public:
         float seedPosition = static_cast<float>(seedIndex);
         if (seedIndex > seedMinimum && seedIndex < seedMaximum)
         {
-            const float left = std::abs(samples[static_cast<std::size_t>(seedIndex)]
-                                      - samples[static_cast<std::size_t>(seedIndex - 2)]);
-            const float centre = strongestSlope;
-            const float right = std::abs(samples[static_cast<std::size_t>(seedIndex + 2)]
-                                       - samples[static_cast<std::size_t>(seedIndex)]);
+            const auto slopeAt = [samples](int index) noexcept
+            {
+                return std::abs(samples[static_cast<std::size_t>(index + 1)]
+                              - samples[static_cast<std::size_t>(index - 1)]);
+            };
+            const float left = slopeAt(seedIndex - 1);
+            const float centre = slopeAt(seedIndex);
+            const float right = slopeAt(seedIndex + 1);
             const float denominator = left - 2.0f * centre + right;
             if (std::abs(denominator) > 1.0e-8f)
                 seedPosition += std::clamp(
