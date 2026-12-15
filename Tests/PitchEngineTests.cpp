@@ -151,6 +151,13 @@ int main()
     ok &= check(!spirit::ppqPositionsMatch(2.000, 2.026),
                 "musical edit identity does not merge nearby distinct notes");
 
+    ok &= check(!spirit::phraseEditRangeContains(false,
+                    std::numeric_limits<double>::quiet_NaN(), 200, 4.0, 8.0, 100, 200),
+                "sample-anchored phrase excludes its end boundary");
+    ok &= check(spirit::phraseEditRangeContains(false,
+                    std::numeric_limits<double>::quiet_NaN(), 200, 8.0, 12.0, 200, 300),
+                "next sample-anchored phrase owns the shared boundary");
+
     if (!ok)
         return 1;
 
