@@ -1,5 +1,6 @@
 #include "../Source/PitchEngine.h"
 #include "../Source/PitchMotion.h"
+#include "../Source/VocalTransientGuard.h"
 #include "../Source/TransportTimeline.h"
 
 #include <array>
@@ -211,6 +212,81 @@ int main()
     ok &= check(spirit::vocalVoicingCorrectionWeight(
                     std::numeric_limits<float>::quiet_NaN(), 50.0f, false) == 0.0f,
                 "non-finite confidence never enables correction");
+
+    // Broadband attacks and high-frequency unvoiced material should be
+    // detected independently of YIN, while a settled mid-band vowel should
+    // stop requesting transient protection.
+    constexpr double transientTestRate = 48000.0;
+    spirit::VocalTransientGuard transientGuard;
+    transientGuard.prepare(transientTestRate);
+    float settledVowelProtection = 0.0f;
+    for (int i = 0; i < static_cast<int>(transientTestRate * 0.15); ++i)
+    {
+        const float sample = 0.2f * std::sin(
+            2.0 * pi * 440.0 * static_cast<double>(i) / transientTestRate);
+        settledVowelProtection = transientGuard.process(sample);
+    }
+    ok &= check(settledVowelProtection < 0.01f,
+                "settled 440 Hz vowel does not remain classified as a transient");
+
+    transientGuard.reset();
+    float fricativeProtection = 0.0f;
+    for (int i = 0; i < static_cast<int>(transientTestRate * 0.12); ++i)
+    {
+        const float sample = 0.2f * std::sin(
+            2.0 * pi * 6000.0 * static_cast<double>(i) / transientTestRate);
+        fricativeProtection = transientGuard.process(sample);
+    }
+    ok &= check(fricativeProtection > 0.80f,
+                "sustained high-frequency fricative energy activates articulation protection");
+
+    transientGuard.reset();
+    float plosivePeak = 0.0f;
+    const int burstStart = static_cast<int>(transientTestRate * 0.03);
+    const int burstLength = static_cast<int>(transientTestRate * 0.003);
+    for (int i = 0; i < static_cast<int>(transientTestRate * 0.10); ++i)
+    {
+        float sample = 0.0f;
+        if (i >= burstStart && i < burstStart + burstLength)
+        {
+            const double burstTime = static_cast<double>(i - burstStart) / transientTestRate;
+            sample = 0.8f * std::sin(2.0 * pi * 5000.0 * burstTime);
+        }
+        plosivePeak = std::max(plosivePeak, transientGuard.process(sample));
+    }
+    ok &= check(plosivePeak > 0.90f,
+                "short broadband/high-frequency vocal burst is detected");
+
+    // The guard's attack/release is defined in milliseconds, so equivalent
+    // short bursts at different host rates should produce similar protection.
+    std::array<double, 4> transientRates { 44100.0, 48000.0, 96000.0, 192000.0 };
+    std::array<float, 4> transientRatePeaks {};
+    for (std::size_t rateIndex = 0; rateIndex < transientRates.size(); ++rateIndex)
+    {
+        const double rate = transientRates[rateIndex];
+        spirit::VocalTransientGuard rateGuard;
+        rateGuard.prepare(rate);
+        const int start = static_cast<int>(rate * 0.03);
+        const int length = static_cast<int>(rate * 0.003);
+        for (int i = 0; i < static_cast<int>(rate * 0.10); ++i)
+        {
+            float sample = 0.0f;
+            if (i >= start && i < start + length)
+            {
+                const double burstTime = static_cast<double>(i - start) / rate;
+                sample = 0.8f * std::sin(2.0 * pi * 5000.0 * burstTime);
+            }
+            transientRatePeaks[rateIndex] = std::max(
+                transientRatePeaks[rateIndex], rateGuard.process(sample));
+        }
+    }
+    for (const float peak : transientRatePeaks)
+        ok &= check(peak > 0.90f,
+                    "transient guard detects equivalent short bursts at all host rates");
+
+    transientGuard.reset();
+    ok &= check(transientGuard.process(std::numeric_limits<float>::quiet_NaN()) == 0.0f,
+                "non-finite audio resets transient state safely");
 
     // One-pole smoothing uses elapsed time, not a fixed per-block coefficient:
     // equivalent durations at different host rates must produce the same value.
