@@ -194,7 +194,6 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
         return false;
     }
 
-    const double pitchRatio = std::pow(2.0, static_cast<double>(transposeSemitones) / 12.0);
     double maximumSourcePeriod = 0.0;
     std::size_t totalMarks = 0;
     for (const auto& segment : segments)
@@ -706,7 +705,7 @@ int main(int argc, char** argv)
     }
     if (argc < 4 || argc > 7)
     {
-        std::cerr << "Argument error: expected input.wav output.wav semitones [key] [scale] [tracking]\n";
+        std::cerr << "Argument error: expected input.wav output.wav auto|semitones [key] [scale] [tracking]\n";
         return 2;
     }
 
