@@ -55,5 +55,17 @@ These are deterministic synthetic regressions. A passing test validates the test
 - This is an offline evaluation executable, not an enabled realtime PSOLA mode.
 - The current analysis is monophonic and intended for a lead vocal.
 - Formant preservation, consonant behavior, vibrato character, transient integrity and musical quality still require listening tests with real vocals and comparison renders.
-- The user's private recording has not yet been rendered through this C++ executable. No real-vocal quality result is claimed.
-- macOS AU/VST3 build validation remains separate from the isolated Linux DSP tests; the latest macOS workflow attempt was cancelled before build completion.
+## Real-recording exercise (2026-12-15)
+
+The compiled C++ renderer and mark diagnostic were run locally against a private 134.163-second stereo PCM24 / 44.1 kHz WAV. The recording itself was not committed to this public repository.
+
+- Initial C++ diagnostic: 6,601 voiced frames, 4,934 quality-accepted frames (74.7% of voiced frames), and 1,373 phase-continuity rejections.
+- Investigation found that the overlap gate compared marks inside the previous frame's right-edge support tail, where the previous correlation analyzer could not yet validate a mark.
+- The gate now excludes only this unsupported tail (the analyzer's 0.10-period forward-template support plus its two-sample search boundary). A regression verifies that a newly supportable edge mark is accepted while a genuine half-cycle phase splice is still rejected.
+- After this correction, the same C++ diagnostic accepted 6,117 of 6,601 voiced frames (92.7%); phase-continuity rejections fell from 1,373 to 189 (86.2% fewer).
+- The C++ +3-semitone render produced 313 voiced segments (previously 819), 20,475 rendered grains, 56.3% full-coverage samples, and zero renderer late-grain, unavailable-source, rejected-grain or unrendered-event counts.
+- An exploratory YIN comparison on matched candidate frames in the first 60 seconds measured a median +2.98-semitone shift for the +3 render. This is not a calibrated vocal-only pitch-accuracy score; accompaniment or layered voices can influence the candidate F0.
+- The offline scheduler still reports 3,918 late-synthesis-mark catch-up increments on this +3 pass. These are separate from renderer late grains, but remain a scheduling diagnostic to investigate.
+- These numbers establish that the C++ executable runs on this particular recording. They do not establish commercial-quality sound, transparency at unity, formant fidelity or artifact-free performance. The renderer applies PSOLA to all channels wherever coverage exists, using a mono analysis signal, so a clean isolated vocal stem is the preferred quality-evaluation input.
+
+macOS AU/VST3 build validation remains separate from the isolated Linux DSP tests; the latest macOS workflow attempt was cancelled before build completion.
