@@ -132,8 +132,6 @@ private:
     float smoothedTransientProtection = 0.0f;
     float activeTargetNote = -1.0f;
     float pitchCentreMidi = -1.0f;
-    // Previous accepted raw F0, used only to disambiguate near-equal octave candidates.
-    float lastTrackedMidiNote = -1.0f;
     std::array<float, 16> vibratoDeviationHistory {};
     int vibratoHistoryWritePosition = 0;
     int vibratoHistoryCount = 0;
