@@ -14,6 +14,8 @@ struct PitchMarkAnalysis
     std::size_t count = 0;
     float averagePeriodSamples = 0.0f;
     float averageCorrelation = 0.0f;
+    float periodJitterRmsSamples = 0.0f;
+    float maximumPeriodDeviationSamples = 0.0f;
     bool valid = false;
 };
 
@@ -162,13 +164,28 @@ public:
         if (result.count < 2)
             return result;
 
+        const std::size_t periodCount = result.count - 1;
         result.averagePeriodSamples =
             (result.positions[result.count - 1] - result.positions[0])
-            / static_cast<float>(result.count - 1);
+            / static_cast<float>(periodCount);
         result.averageCorrelation = static_cast<float>(
-            correlationSum / static_cast<double>(result.count - 1));
+            correlationSum / static_cast<double>(periodCount));
+
+        double squaredPeriodError = 0.0;
+        for (std::size_t i = 1; i < result.count; ++i)
+        {
+            const float measuredPeriod = result.positions[i] - result.positions[i - 1];
+            const float deviation = measuredPeriod - result.averagePeriodSamples;
+            squaredPeriodError += static_cast<double>(deviation) * deviation;
+            result.maximumPeriodDeviationSamples = std::max(
+                result.maximumPeriodDeviationSamples, std::abs(deviation));
+        }
+        result.periodJitterRmsSamples = static_cast<float>(
+            std::sqrt(squaredPeriodError / static_cast<double>(periodCount)));
         result.valid = std::isfinite(result.averagePeriodSamples)
             && std::isfinite(result.averageCorrelation)
+            && std::isfinite(result.periodJitterRmsSamples)
+            && std::isfinite(result.maximumPeriodDeviationSamples)
             && result.averageCorrelation >= minimumCorrelation;
         return result;
     }
