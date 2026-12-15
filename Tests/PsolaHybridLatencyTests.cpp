@@ -150,6 +150,116 @@ int main() {
                     && std::abs(reverseAtAlignment - 1.0f) < 1.0e-5f,
                 "the faster PSOLA branch is delayed to the slower Signalsmith branch");
 
+    // Waveform-level crossfade test. The two paths are the same 220 Hz
+    // signal with their measured intrinsic delays represented in the fixture:
+    // Signalsmith=100 samples, PSOLA=90 samples plus 10 samples of compensation.
+    // A complementary fade must preserve the exact aligned waveform at both
+    // entry and exit, with no gain bump, click-like step or polarity artefact.
+    constexpr double transitionRate = 48000.0;
+    constexpr double transitionFrequency = 220.0;
+    constexpr double transitionAmplitude = 0.5;
+    spirit::PsolaHybridTransition waveformTransition;
+    ok &= check(waveformTransition.prepare(
+                    transitionRate, 4, 2, 20.0f, 10.0f),
+                "prepares waveform-level transition fixture");
+    const auto waveformQuality = goodQuality();
+    for (int i = 0; i < 4; ++i)
+        ok &= check(waveformTransition.observe(
+                        waveformQuality, true, 0.0f, true, true, true),
+                    "arms PSOLA only after four validated voiced frames");
+    ok &= check(waveformTransition.targetBlendAmount() == 1.0f,
+                "waveform fixture requests PSOLA after the quality dwell");
+
+    spirit::PsolaHybridAlignedMixer waveformMixer;
+    ok &= check(waveformMixer.prepare(shortPlan, 1),
+                "prepares mono mixer for waveform-level transition testing");
+
+    auto weakWaveformQuality = waveformQuality;
+    weakWaveformQuality.accepted = false;
+    double maximumSampleError = 0.0;
+    double maximumStepError = 0.0;
+    double maximumOutputPeak = 0.0;
+    float previousOutput = 0.0f;
+    float previousReference = 0.0f;
+    bool havePreviousPrimedSample = false;
+    bool entryCompleted = false;
+    bool exitCompleted = false;
+    bool exitWasRequested = false;
+
+    for (std::uint32_t sample = 0; sample < 4000u; ++sample)
+    {
+        if (sample == 2500u)
+        {
+            waveformTransition.observe(
+                weakWaveformQuality, true, 0.0f, true, true, true);
+            waveformTransition.observe(
+                weakWaveformQuality, true, 0.0f, true, true, true);
+            exitWasRequested =
+                waveformTransition.targetBlendAmount() == 0.0f;
+        }
+
+        const double signalsmithPhase = 2.0 * 3.14159265358979323846
+            * transitionFrequency * (static_cast<double>(sample) - 100.0)
+            / transitionRate;
+        const double psolaPhase = 2.0 * 3.14159265358979323846
+            * transitionFrequency * (static_cast<double>(sample) - 90.0)
+            / transitionRate;
+        const float signalsmithSample = static_cast<float>(
+            transitionAmplitude * std::sin(signalsmithPhase));
+        const float psolaSample = static_cast<float>(
+            transitionAmplitude * std::sin(psolaPhase));
+        const float expected = static_cast<float>(
+            transitionAmplitude * std::sin(signalsmithPhase));
+
+        ok &= check(waveformMixer.processSample(
+                        signalsmithSample, 0.0f, psolaSample, 0.0f,
+                        waveformTransition, output),
+                    "mixes aligned waveform samples through the transition ramp");
+
+        maximumOutputPeak = std::max(
+            maximumOutputPeak, std::abs(static_cast<double>(output.left)));
+        if (output.bothPathsPrimed)
+        {
+            maximumSampleError = std::max(
+                maximumSampleError,
+                std::abs(static_cast<double>(output.left) - expected));
+            if (havePreviousPrimedSample)
+            {
+                const double outputStep =
+                    static_cast<double>(output.left) - previousOutput;
+                const double referenceStep =
+                    static_cast<double>(expected) - previousReference;
+                maximumStepError = std::max(
+                    maximumStepError, std::abs(outputStep - referenceStep));
+            }
+            previousOutput = output.left;
+            previousReference = expected;
+            havePreviousPrimedSample = true;
+        }
+
+        if (sample == 2000u)
+            entryCompleted = output.weights.psola >= 0.99999f;
+        if (sample == 2980u)
+            exitCompleted = output.weights.psola <= 1.0e-6f;
+    }
+
+    std::cout << "waveformTransition maxSampleError=" << maximumSampleError
+              << " maxStepError=" << maximumStepError
+              << " maxOutputPeak=" << maximumOutputPeak << std::endl;
+    ok &= check(exitWasRequested,
+                "two consecutive poor analysis frames request a controlled PSOLA exit");
+    ok &= check(entryCompleted && exitCompleted,
+                "entry and exit ramps complete at their configured sample counts");
+    ok &= check(maximumSampleError < 2.0e-6,
+                "aligned complementary crossfade preserves the expected waveform");
+    ok &= check(maximumStepError < 5.0e-6,
+                "crossfade introduces no extra sample-to-sample discontinuity");
+    ok &= check(maximumOutputPeak <= transitionAmplitude + 2.0e-6,
+                "crossfade does not create a peak or gain bump on aligned branches");
+    ok &= check(waveformTransition.stats().enteredPsola == 1
+                    && waveformTransition.stats().returnedToSignalsmith == 1,
+                "waveform-level test records one clean entry and one clean exit");
+
     // Reset must invalidate old ring samples without a large memory clear.
     mixer.reset();
     spirit::PsolaHybridTransition resetTransition;
