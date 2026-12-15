@@ -58,6 +58,7 @@ jobs:
             Tests/VocalCorpusEvaluationTests.cpp
             tools/vocal-corpus-eval.cpp
             tools/vocal-psola-diagnostic.cpp
+            tools/vocal-psola-render.cpp
             Tests/VocalCorpusRenderTests.cpp
             tools/vocal-corpus-render.cpp
           )
@@ -71,6 +72,7 @@ jobs:
                   || "${source}" == "Tests/VocalCorpusEvaluationTests.cpp" \
                   || "${source}" == "tools/vocal-corpus-eval.cpp" \
                   || "${source}" == "tools/vocal-psola-diagnostic.cpp" \
+                  || "${source}" == "tools/vocal-psola-render.cpp" \
                   || "${source}" == "Tests/VocalCorpusRenderTests.cpp" \
                   || "${source}" == "tools/vocal-corpus-render.cpp" ]]; then
               extra_sources+=(Source/PitchEngine.cpp)
@@ -96,6 +98,9 @@ jobs:
           for executable in build/psola-tests/*; do
             echo "::group::Run $(basename "${executable}")"
             case "$(basename "${executable}")" in
+              vocal-psola-render)
+                ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}" --self-test
+                ;;
               vocal-corpus-eval|vocal-psola-diagnostic|vocal-corpus-render)
                 ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}" --help
                 ;;
