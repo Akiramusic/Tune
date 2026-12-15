@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PitchMarkAnalyzer.h"
+#include "PsolaAnalysisClock.h"
 #include "PsolaGrainScheduler.h"
 
 #include <algorithm>
@@ -31,6 +32,19 @@ public:
     void reset() noexcept {
         lastPublishedHostSample_ = invalidPosition;
         stats_ = {};
+    }
+
+    bool pushFrame(const PitchMarkAnalysis& analysis,
+                   std::size_t frameLength,
+                   const PsolaAnalysisClock& analysisClock,
+                   PsolaGrainScheduler& scheduler) noexcept {
+        if (!analysisClock.hasTimestamp()) {
+            ++stats_.rejectedFrames;
+            return false;
+        }
+        return pushFrame(analysis, frameLength,
+                         analysisClock.latestEffectiveHostSamplePosition(),
+                         analysisClock.decimationFactor(), scheduler);
     }
 
     bool pushFrame(const PitchMarkAnalysis& analysis,
