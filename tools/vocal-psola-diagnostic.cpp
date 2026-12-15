@@ -166,6 +166,7 @@ int main(int argc, char** argv)
                                          - effectiveGroupDelay;
         const auto marks = tracker.analyse(
             frame, frameSize, pitch.frequencyHz, effectiveHostSample, pitch.voiced);
+        const bool markAnchorUsed = tracker.lastFrameUsedAnchor();
         if (marks.valid)
             ++markValidFrames;
 
@@ -195,7 +196,7 @@ int main(int argc, char** argv)
                << quality.overlapMatchRatio << ','
                << quality.overlapRmsPhaseErrorRatio << ','
                << quality.overlapPeakPhaseErrorRatio << ','
-               << (tracker.lastFrameUsedAnchor() ? 1 : 0) << '\n';
+               << (markAnchorUsed ? 1 : 0) << '\n';
         ++frameCount;
     }
 
