@@ -217,3 +217,8 @@ The report can contain per-frame detected F0/MIDI/confidence/target note, annota
 The independent Clang 18 sanitizer workflow now builds and runs twelve executables, including both the evaluator test and a `--help` smoke check for the CLI. All twelve passed with `-Wall -Wextra -Wpedantic -Werror`, AddressSanitizer and UndefinedBehaviorSanitizer on commit `a5fa1563585f68db0dfada168acd023f967c9fa0`: https://github.com/Akiramusic/Tune/actions/runs/49449725807
 
 **Scope limitation:** this tool evaluates raw pitch tracking and the detector's note-target decision. It does not render Signalsmith output or quantify corrected-output F0, formant preservation or naturalness. Those still require a separate offline shifter/processor path and listening tests with private human-vocal recordings. Do not commit voice files or personal annotations to the public repository.
+
+
+## Realtime raw-F0 continuity policy
+
+The active `RealtimeTuner` path now calls YIN without feeding the immediately preceding raw MIDI estimate back as an octave prior. A one-frame subharmonic decision can otherwise become the next frame's preferred note and keep subsequent frames locked one octave low. The standalone `PitchEngine` retains its optional prior parameter for controlled use and tests, but a caller should only enable it when the prior has been independently validated. Musical-note hysteresis and the existing pitch-motion tracker remain downstream; they do not bias the raw F0 candidate. The offline vocal-corpus evaluator mirrors this production policy.
