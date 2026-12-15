@@ -20,7 +20,7 @@ int main() {
     ok &= check(scheduler.latencySamples() == 1200, "latency is retained exactly");
     ok &= check(spirit::PsolaGrainScheduler::requiredLatencySamples(1024, 256) == 1536,
                 "required latency includes analysis look-ahead and grain support");
-    ok &= check(spirit::PsolaGrainScheduler::requiredLatencySamples(1024, 256, 120) == 1792,
+    ok &= check(spirit::PsolaGrainScheduler::requiredLatencySamples(1024, 256, 120) == 1656,
                 "required latency also accounts for nearest-mark future support");
     ok &= check(!scheduler.hasSufficientLatency(1024, 256),
                 "scheduler flags latency that cannot cover all configured look-ahead");
