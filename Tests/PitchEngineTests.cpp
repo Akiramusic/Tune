@@ -141,6 +141,11 @@ int main()
     ok &= check(spirit::midpointSample(100, 200) == 150,
                 "adjacent note sample boundary uses midpoint");
 
+    ok &= check(!spirit::phraseEditRangeContains(true, 8.0, 150, 4.0, 8.0, 100, 200),
+                "previous phrase cannot claim a shared note boundary");
+    ok &= check(spirit::phraseEditRangeContains(true, 8.0, 150, 8.0, 12.0, 100, 200),
+                "following phrase exclusively claims a shared note boundary");
+
     if (!ok)
         return 1;
 
