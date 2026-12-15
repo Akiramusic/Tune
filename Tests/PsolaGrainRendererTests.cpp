@@ -41,6 +41,7 @@ double estimatePulseTrainFrequency(const float* samples, std::size_t start,
     return peakCount > 1 && lastPeak > firstPeak
         ? static_cast<double>(peakCount - 1) * sampleRate / (lastPeak - firstPeak) : 0.0;
 }
+} // namespace
 
 int main() {
     bool ok = true;
