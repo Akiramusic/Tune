@@ -1,0 +1,761 @@
+#define SPIRIT_VOCAL_CORPUS_EVAL_NO_MAIN
+#include "vocal-corpus-eval.cpp"
+#include "../Source/PsolaGrainRenderer.h"
+#include "../Source/PsolaGrainScheduler.h"
+#include "../Source/PsolaMarkQualityGate.h"
+#include "../Source/PsolaPitchMarkTracker.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace spirit::vocal_corpus
+{
+namespace
+{
+constexpr int renderBlockSize = 256;
+constexpr std::size_t maximumChannels = 2;
+
+struct MarkSegment
+{
+    std::vector<double> marks;
+};
+
+struct PsolaRenderStats
+{
+    std::size_t detectedVoicedFrames = 0;
+    std::size_t acceptedFrames = 0;
+    std::size_t markCount = 0;
+    std::size_t segmentCount = 0;
+    std::size_t scheduledEvents = 0;
+    std::size_t eventsNotRendered = 0;
+    double acceptedFrameRatio = 0.0;
+    double coverageRatio = 0.0;
+    double peak = 0.0;
+    double rms = 0.0;
+    std::uint32_t latencySamples = 0;
+    PsolaGrainSchedulerStats scheduler {};
+    PsolaGrainRendererStats renderer {};
+};
+
+bool collectPitchMarkSegments(const WavAudio& audio, int key, int scale,
+                              float tracking, std::vector<MarkSegment>& segments,
+                              PsolaMarkQualityStats& gateStats,
+                              PsolaPitchMarkTrackerStats& trackerStats,
+                              std::string& error)
+{
+    double analysisRate = 0.0;
+    const auto analysis = decimateForAnalysis(audio.mono, audio.sampleRate, analysisRate);
+    constexpr std::size_t frameSize = PitchEngine::windowSize;
+    constexpr std::size_t hopSize = 256;
+    if (analysis.size() < frameSize)
+    {
+        error = "not enough audio for a pitch analysis frame";
+        return false;
+    }
+
+    const auto factor = static_cast<std::uint32_t>(std::max(
+        1, static_cast<int>(std::ceil(audio.sampleRate / 24000.0))));
+    constexpr std::uint32_t firGroupDelay = 31;
+    const std::uint32_t effectiveGroupDelay = factor > 1 ? firGroupDelay : 0u;
+
+    PitchEngine detector;
+    PsolaMarkQualityGate gate;
+    PsolaPitchMarkTracker tracker;
+    if (!gate.prepare(analysisRate, factor, static_cast<std::uint32_t>(hopSize),
+                      static_cast<std::uint32_t>(frameSize))
+        || !tracker.prepare(analysisRate, factor, static_cast<std::uint32_t>(hopSize),
+                            static_cast<std::uint32_t>(frameSize)))
+    {
+        error = "failed to prepare pitch-mark analysis";
+        return false;
+    }
+
+    MarkSegment active;
+    bool hasActiveSegment = false;
+    const auto closeSegment = [&]()
+    {
+        if (hasActiveSegment && active.marks.size() >= 3)
+            segments.push_back(std::move(active));
+        active = {};
+        hasActiveSegment = false;
+    };
+
+    for (std::size_t start = 0; start + frameSize <= analysis.size(); start += hopSize)
+    {
+        const float* frame = analysis.data() + start;
+        const auto pitch = detector.analyse(frame, frameSize, analysisRate,
+            key, scale, 0.0f, tracking, 55.0f, 1200.0f, -1.0f);
+
+        const std::uint64_t rawHostSample =
+            static_cast<std::uint64_t>(start + frameSize) * factor - 1u;
+        const double frameEndHostSample =
+            static_cast<double>(rawHostSample) - effectiveGroupDelay;
+
+        if (pitch.voiced)
+            ++voicedFrameCount_;
+
+        const auto marks = tracker.analyse(
+            frame, frameSize, pitch.frequencyHz, frameEndHostSample, pitch.voiced);
+        const auto quality = gate.evaluate(
+            marks, pitch.frequencyHz, frameEndHostSample, pitch.voiced);
+
+        if (!quality.accepted)
+        {
+            tracker.invalidate();
+            closeSegment();
+            continue;
+        }
+
+        ++acceptedFrameCount_;
+        tracker.commit(marks, frameEndHostSample);
+
+        if (!hasActiveSegment)
+        {
+            active = {};
+            hasActiveSegment = true;
+        }
+
+        const double frameStartHostSample = frameEndHostSample
+            - static_cast<double>(frameSize - 1) * factor;
+        for (std::size_t i = 0; i < marks.count; ++i)
+        {
+            const double hostPosition = frameStartHostSample
+                + static_cast<double>(marks.positions[i]) * factor;
+            if (!std::isfinite(hostPosition) || hostPosition < 2.0
+                || hostPosition >= static_cast<double>(audio.frames - 2))
+                continue;
+            if (active.marks.empty()
+                || hostPosition > active.marks.back() + 0.05)
+                active.marks.push_back(hostPosition);
+        }
+    }
+
+    closeSegment();
+    gateStats = gate.stats();
+    trackerStats = tracker.stats();
+    if (segments.empty())
+    {
+        error = "no continuous voiced region passed the PSOLA pitch-mark quality gate";
+        return false;
+    }
+    return true;
+}
+
+// Counts and metrics are kept outside the audio callback: this renderer is an
+// offline experiment and may allocate. The grain renderer itself remains fixed
+// memory and uses the same event and interpolation path as the DSP prototype.
+bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
+                        int channels, double sampleRate,
+                        const std::vector<MarkSegment>& segments,
+                        float transposeSemitones,
+                        std::vector<float>& output,
+                        PsolaRenderStats& stats,
+                        std::string& error)
+{
+    if (channels < 1 || channels > static_cast<int>(maximumChannels)
+        || input.size() != frames * static_cast<std::size_t>(channels)
+        || frames < 64 || !std::isfinite(sampleRate)
+        || sampleRate < 8000.0 || sampleRate > 384000.0
+        || !std::isfinite(transposeSemitones)
+        || transposeSemitones < -12.0f || transposeSemitones > 12.0f)
+    {
+        error = "unsupported offline PSOLA input or transposition";
+        return false;
+    }
+
+    const double pitchRatio = std::pow(2.0, static_cast<double>(transposeSemitones) / 12.0);
+    double maximumSourcePeriod = 0.0;
+    std::size_t totalMarks = 0;
+    for (const auto& segment : segments)
+    {
+        if (segment.marks.size() < 3)
+            continue;
+        totalMarks += segment.marks.size();
+        for (std::size_t i = 1; i < segment.marks.size(); ++i)
+        {
+            const double period = segment.marks[i] - segment.marks[i - 1];
+            if (!std::isfinite(period) || period <= 0.0)
+                continue;
+            maximumSourcePeriod = std::max(maximumSourcePeriod, period);
+        }
+    }
+    if (maximumSourcePeriod < sampleRate / 1200.0
+        || maximumSourcePeriod > sampleRate / 27.5)
+    {
+        error = "pitch marks do not describe a supported monophonic F0 range";
+        return false;
+    }
+
+    const double maximumHalfWindow = std::ceil(maximumSourcePeriod + 2.0);
+    const double outputLookAhead = maximumHalfWindow + renderBlockSize;
+    const double latencyValue = std::ceil(
+        2.0 * maximumHalfWindow + 2.0 * renderBlockSize + 8.0);
+    if (!std::isfinite(latencyValue) || latencyValue <= 0.0
+        || latencyValue > sampleRate * 2.0
+        || latencyValue > static_cast<double>(std::numeric_limits<std::uint32_t>::max())
+        || outputLookAhead > static_cast<double>(std::numeric_limits<std::uint32_t>::max()))
+    {
+        error = "offline PSOLA latency exceeds supported bounds";
+        return false;
+    }
+
+    const auto latency = static_cast<std::uint32_t>(latencyValue);
+    const auto lookAhead = static_cast<std::uint32_t>(std::ceil(outputLookAhead));
+    PsolaGrainScheduler scheduler;
+    if (!scheduler.prepare(sampleRate, latency))
+    {
+        error = "failed to prepare PSOLA grain scheduler";
+        return false;
+    }
+
+    std::vector<PsolaGrainEvent> events;
+    events.reserve(totalMarks * 2u);
+    std::array<PsolaGrainEvent, 32> blockEvents {};
+
+    for (const auto& segment : segments)
+    {
+        if (segment.marks.size() < 3)
+            continue;
+
+        scheduler.reset();
+        std::size_t nextMark = 0;
+        const double firstEventCentre = segment.marks.front() + latency;
+        const double requestedStart = std::max(
+            0.0, firstEventCentre - static_cast<double>(lookAhead) - renderBlockSize);
+        std::uint64_t blockStart = static_cast<std::uint64_t>(
+            std::floor(requestedStart / renderBlockSize) * renderBlockSize);
+        const double finalTimeline = segment.marks.back() + latency
+            + static_cast<double>(lookAhead) + renderBlockSize;
+
+        while (static_cast<double>(blockStart) < finalTimeline)
+        {
+            const std::uint64_t blockEnd = blockStart + renderBlockSize;
+            while (nextMark < segment.marks.size()
+                   && segment.marks[nextMark] <= static_cast<double>(blockEnd))
+            {
+                scheduler.pushInputMark(segment.marks[nextMark]);
+                ++nextMark;
+            }
+
+            float inputPeriod = scheduler.estimatedInputPeriodSamples();
+            if (!std::isfinite(inputPeriod) || inputPeriod <= 0.0f)
+                inputPeriod = static_cast<float>(segment.marks[1] - segment.marks[0]);
+            const float targetPeriod = static_cast<float>(
+                std::clamp(static_cast<double>(inputPeriod) / pitchRatio,
+                           sampleRate / 2400.0, sampleRate / 27.5));
+
+            const auto written = scheduler.scheduleBlock(
+                blockStart, renderBlockSize, targetPeriod,
+                blockEvents.data(), blockEvents.size(), lookAhead);
+            for (std::size_t i = 0; i < written; ++i)
+                events.push_back(blockEvents[i]);
+
+            blockStart += renderBlockSize;
+        }
+    }
+
+    std::sort(events.begin(), events.end(),
+        [](const PsolaGrainEvent& a, const PsolaGrainEvent& b)
+        {
+            return a.outputMarkSample < b.outputMarkSample;
+        });
+    if (events.empty())
+    {
+        error = "the scheduler could not produce any PSOLA grain events";
+        return false;
+    }
+
+    PsolaGrainRenderer renderer;
+    if (!renderer.prepare(sampleRate, channels,
+                          static_cast<float>(maximumHalfWindow)))
+    {
+        error = "failed to prepare PSOLA grain renderer";
+        return false;
+    }
+
+    const std::uint64_t internalLength = static_cast<std::uint64_t>(frames) + latency;
+    const std::uint64_t paddedLength =
+        ((internalLength + renderBlockSize - 1u) / renderBlockSize) * renderBlockSize;
+    if (paddedLength > std::numeric_limits<std::size_t>::max()
+        / static_cast<std::size_t>(channels))
+    {
+        error = "offline PSOLA output exceeds addressable memory";
+        return false;
+    }
+
+    std::vector<float> shifted(static_cast<std::size_t>(paddedLength)
+                                   * static_cast<std::size_t>(channels), 0.0f);
+    std::vector<float> coverage(static_cast<std::size_t>(paddedLength), 0.0f);
+    std::array<std::array<float, renderBlockSize>, maximumChannels> inputBlock {};
+    std::array<std::array<float, renderBlockSize>, maximumChannels> outputBlock {};
+    std::array<float*, maximumChannels> outputPointers {};
+    std::array<const float*, maximumChannels> inputPointers {};
+    std::array<float, renderBlockSize> blockCoverage {};
+    for (int channel = 0; channel < channels; ++channel)
+    {
+        inputPointers[static_cast<std::size_t>(channel)] =
+            inputBlock[static_cast<std::size_t>(channel)].data();
+        outputPointers[static_cast<std::size_t>(channel)] =
+            outputBlock[static_cast<std::size_t>(channel)].data();
+    }
+
+    std::size_t nextEvent = 0;
+    std::size_t missedEvents = 0;
+    for (std::uint64_t blockStart = 0; blockStart < paddedLength;
+         blockStart += renderBlockSize)
+    {
+        for (int i = 0; i < renderBlockSize; ++i)
+        {
+            const std::uint64_t sourceFrame = blockStart + static_cast<std::uint64_t>(i);
+            for (int channel = 0; channel < channels; ++channel)
+            {
+                float sample = 0.0f;
+                if (sourceFrame < frames)
+                {
+                    sample = input[static_cast<std::size_t>(sourceFrame)
+                                     * static_cast<std::size_t>(channels)
+                                   + static_cast<std::size_t>(channel)];
+                }
+                else
+                {
+                    const std::uint64_t reflectionOffset = sourceFrame - frames;
+                    if (reflectionOffset < static_cast<std::uint64_t>(maximumHalfWindow)
+                        && frames > 0)
+                    {
+                        const auto reflectedFrame = frames - 1u
+                            - std::min<std::uint64_t>(reflectionOffset, frames - 1u);
+                        sample = input[static_cast<std::size_t>(reflectedFrame)
+                                         * static_cast<std::size_t>(channels)
+                                       + static_cast<std::size_t>(channel)];
+                    }
+                }
+                inputBlock[static_cast<std::size_t>(channel)][static_cast<std::size_t>(i)] =
+                    std::isfinite(sample) ? sample : 0.0f;
+            }
+        }
+
+        if (!renderer.pushInputBlock(inputPointers.data(), channels,
+                                     blockStart, renderBlockSize))
+        {
+            error = "PSOLA renderer rejected a contiguous source block";
+            return false;
+        }
+
+        const double inputWriteEnd = static_cast<double>(
+            renderer.inputWriteEnd());
+        while (nextEvent < events.size())
+        {
+            const auto& event = events[nextEvent];
+            const double sourceBefore = event.sourcePeriodBeforeSamples > 0.0f
+                ? event.sourcePeriodBeforeSamples : event.sourcePeriodSamples;
+            const double sourceAfter = event.sourcePeriodAfterSamples > 0.0f
+                ? event.sourcePeriodAfterSamples : event.sourcePeriodSamples;
+            const double synthesisBefore = event.synthesisPeriodBeforeSamples > 0.0f
+                ? event.synthesisPeriodBeforeSamples : event.synthesisPeriodSamples;
+            const double synthesisAfter = event.synthesisPeriodAfterSamples > 0.0f
+                ? event.synthesisPeriodAfterSamples : event.synthesisPeriodSamples;
+            const double leftWindow = std::min(sourceBefore, synthesisBefore);
+            const double rightWindow = std::min(sourceAfter, synthesisAfter);
+            const double firstDestination = std::ceil(
+                event.outputMarkSample - leftWindow);
+            const double lastSource = event.sourceMarkSample + rightWindow;
+
+            if (firstDestination < static_cast<double>(blockStart))
+            {
+                ++missedEvents;
+                ++nextEvent;
+                continue;
+            }
+            if (lastSource + 2.0 >= inputWriteEnd)
+                break;
+
+            renderer.renderGrain(event);
+            ++nextEvent;
+        }
+
+        float* blockOutputPointers[maximumChannels] {};
+        for (int channel = 0; channel < channels; ++channel)
+            blockOutputPointers[channel] =
+                outputBlock[static_cast<std::size_t>(channel)].data();
+        if (!renderer.renderOutputBlock(
+                blockStart, renderBlockSize, blockOutputPointers,
+                channels, blockCoverage.data()))
+        {
+            error = "PSOLA renderer could not advance its output timeline";
+            return false;
+        }
+
+        for (int i = 0; i < renderBlockSize; ++i)
+        {
+            const auto destination = static_cast<std::size_t>(
+                blockStart + static_cast<std::uint64_t>(i));
+            coverage[destination] = blockCoverage[static_cast<std::size_t>(i)];
+            for (int channel = 0; channel < channels; ++channel)
+                shifted[destination * static_cast<std::size_t>(channels)
+                        + static_cast<std::size_t>(channel)] =
+                    outputBlock[static_cast<std::size_t>(channel)][static_cast<std::size_t>(i)];
+        }
+    }
+
+    output.assign(frames * static_cast<std::size_t>(channels), 0.0f);
+    double squaredEnergy = 0.0;
+    std::size_t coveredSamples = 0;
+    for (std::size_t frame = 0; frame < frames; ++frame)
+    {
+        const std::size_t delayedFrame = frame + latency;
+        const float wetWeight = std::clamp(coverage[delayedFrame], 0.0f, 1.0f);
+        coveredSamples += wetWeight >= 0.95f ? 1u : 0u;
+        for (int channel = 0; channel < channels; ++channel)
+        {
+            const std::size_t index = frame * static_cast<std::size_t>(channels)
+                                    + static_cast<std::size_t>(channel);
+            const float dry = input[index];
+            const float wet = shifted[delayedFrame * static_cast<std::size_t>(channels)
+                                      + static_cast<std::size_t>(channel)];
+            const float sample = dry * (1.0f - wetWeight) + wet * wetWeight;
+            output[index] = std::isfinite(sample) ? sample : 0.0f;
+            stats.peak = std::max(stats.peak,
+                                  std::abs(static_cast<double>(output[index])));
+            squaredEnergy += static_cast<double>(output[index]) * output[index];
+        }
+    }
+
+    stats.segmentCount = segments.size();
+    stats.markCount = totalMarks;
+    stats.scheduledEvents = events.size();
+    stats.eventsNotRendered = missedEvents + (events.size() - nextEvent);
+    stats.coverageRatio = frames > 0
+        ? static_cast<double>(coveredSamples) / static_cast<double>(frames) : 0.0;
+    stats.rms = output.empty() ? 0.0
+        : std::sqrt(squaredEnergy / static_cast<double>(output.size()));
+    stats.latencySamples = latency;
+    stats.scheduler = scheduler.stats();
+    stats.renderer = renderer.stats();
+    return true;
+}
+
+void writeU16(std::ostream& stream, std::uint16_t value)
+{
+    const unsigned char bytes[2] {
+        static_cast<unsigned char>(value & 0xffu),
+        static_cast<unsigned char>((value >> 8) & 0xffu)
+    };
+    stream.write(reinterpret_cast<const char*>(bytes), sizeof(bytes));
+}
+
+void writeU32(std::ostream& stream, std::uint32_t value)
+{
+    const unsigned char bytes[4] {
+        static_cast<unsigned char>(value & 0xffu),
+        static_cast<unsigned char>((value >> 8) & 0xffu),
+        static_cast<unsigned char>((value >> 16) & 0xffu),
+        static_cast<unsigned char>((value >> 24) & 0xffu)
+    };
+    stream.write(reinterpret_cast<const char*>(bytes), sizeof(bytes));
+}
+
+bool writeFloatWav(const std::string& path, double sampleRate,
+                   std::uint16_t channels, const std::vector<float>& interleaved,
+                   std::string& error)
+{
+    if (!std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0
+        || channels < 1 || channels > maximumChannels
+        || interleaved.empty() || interleaved.size() % channels != 0)
+    {
+        error = "invalid output WAV properties";
+        return false;
+    }
+    const double roundedRate = std::round(sampleRate);
+    if (std::abs(roundedRate - sampleRate) > 1.0e-6)
+    {
+        error = "WAV output requires an integer sample rate";
+        return false;
+    }
+    const std::uint64_t dataBytes64 =
+        static_cast<std::uint64_t>(interleaved.size()) * sizeof(float);
+    if (dataBytes64 > std::numeric_limits<std::uint32_t>::max() - 36u)
+    {
+        error = "output WAV exceeds the RIFF 32-bit size limit";
+        return false;
+    }
+
+    std::ofstream file(path, std::ios::binary);
+    if (!file)
+    {
+        error = "cannot open output WAV path";
+        return false;
+    }
+
+    const auto dataBytes = static_cast<std::uint32_t>(dataBytes64);
+    const auto rate = static_cast<std::uint32_t>(roundedRate);
+    const auto blockAlign = static_cast<std::uint16_t>(channels * sizeof(float));
+    file.write("RIFF", 4);
+    writeU32(file, 36u + dataBytes);
+    file.write("WAVEfmt ", 8);
+    writeU32(file, 16u);
+    writeU16(file, 3u); // IEEE float32
+    writeU16(file, channels);
+    writeU32(file, rate);
+    writeU32(file, rate * blockAlign);
+    writeU16(file, blockAlign);
+    writeU16(file, 32u);
+    file.write("data", 4);
+    writeU32(file, dataBytes);
+    for (float sample : interleaved)
+    {
+        std::uint32_t bits = 0;
+        std::memcpy(&bits, &sample, sizeof(bits));
+        writeU32(file, bits);
+    }
+    if (!file)
+    {
+        error = "failed while writing output WAV";
+        return false;
+    }
+    return true;
+}
+
+double estimatePeriodByAutocorrelation(const std::vector<float>& signal,
+                                       std::size_t first, std::size_t last,
+                                       int minimumPeriod, int maximumPeriod)
+{
+    if (last <= first + static_cast<std::size_t>(maximumPeriod + 8))
+        return 0.0;
+    double bestScore = -std::numeric_limits<double>::infinity();
+    int bestPeriod = 0;
+    for (int period = minimumPeriod; period <= maximumPeriod; ++period)
+    {
+        double score = 0.0;
+        double energyA = 0.0;
+        double energyB = 0.0;
+        for (std::size_t i = first; i + static_cast<std::size_t>(period) < last; i += 2)
+        {
+            const double a = signal[i];
+            const double b = signal[i + static_cast<std::size_t>(period)];
+            score += a * b;
+            energyA += a * a;
+            energyB += b * b;
+        }
+        const double denominator = std::sqrt(energyA * energyB);
+        if (denominator > 1.0e-12)
+        {
+            const double normalized = score / denominator;
+            if (normalized > bestScore)
+            {
+                bestScore = normalized;
+                bestPeriod = period;
+            }
+        }
+    }
+    return bestPeriod;
+}
+
+bool runSelfTest(std::string& error)
+{
+    constexpr double sampleRate = 44100.0;
+    constexpr std::size_t frames = 44100;
+    constexpr double sourceFrequency = 220.0;
+    constexpr double sourcePeriod = sampleRate / sourceFrequency;
+    std::vector<float> source(frames, 0.0f);
+
+    // A pulse-like harmonic-rich glottal source gives the integrated shifter a
+    // measurable cycle train without relying on a pure-sine carrier.
+    for (std::size_t i = 0; i < frames; ++i)
+    {
+        const double cycle = std::fmod(static_cast<double>(i), sourcePeriod);
+        const double distance = cycle - 12.0;
+        source[i] = static_cast<float>(
+            0.90 * std::exp(-0.5 * distance * distance / (3.0 * 3.0))
+            - 0.12 * std::exp(-0.5 * (cycle - 70.0) * (cycle - 70.0) / (18.0 * 18.0)));
+    }
+
+    MarkSegment segment;
+    for (double mark = 12.0; mark < static_cast<double>(frames) - sourcePeriod; mark += sourcePeriod)
+        segment.marks.push_back(mark);
+
+    std::vector<float> output;
+    PsolaRenderStats stats;
+    if (!renderPsolaOffline(source, frames, 1, sampleRate, { segment },
+                            12.0f, output, stats, error))
+        return false;
+
+    const auto measuredPeriod = estimatePeriodByAutocorrelation(
+        output, 6000, 38000, 70, 130);
+    const double measuredFrequency = measuredPeriod > 0.0
+        ? sampleRate / measuredPeriod : 0.0;
+    const double centsError = measuredFrequency > 0.0
+        ? std::abs(1200.0 * std::log2(measuredFrequency / 440.0)) : 1.0e9;
+
+    if (stats.renderer.renderedGrains < 100
+        || stats.coverageRatio < 0.75
+        || stats.eventsNotRendered > 4
+        || stats.renderer.lateGrains != 0
+        || stats.renderer.unavailableSourceGrains != 0
+        || centsError > 35.0)
+    {
+        std::ostringstream message;
+        message << "PSOLA offline self-test failed: grains="
+                << stats.renderer.renderedGrains
+                << " coverage=" << stats.coverageRatio
+                << " events_not_rendered=" << stats.eventsNotRendered
+                << " late=" << stats.renderer.lateGrains
+                << " unavailable=" << stats.renderer.unavailableSourceGrains
+                << " measured_hz=" << measuredFrequency
+                << " cents_error=" << centsError;
+        error = message.str();
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+} // namespace spirit::vocal_corpus
+
+#ifndef SPIRIT_VOCAL_PSOLA_RENDER_NO_MAIN
+int main(int argc, char** argv)
+{
+    using namespace spirit::vocal_corpus;
+
+    if (argc == 2 && std::string(argv[1]) == "--self-test")
+    {
+        std::string error;
+        if (!runSelfTest(error))
+        {
+            std::cerr << error << '\n';
+            return 1;
+        }
+        std::cout << "SPIRIT TUNE offline PSOLA render self-test passed\n";
+        return 0;
+    }
+    if (argc < 2 || std::string(argv[1]) == "--help")
+    {
+        std::cout
+            << "SPIRIT TUNE offline TD-PSOLA renderer (experimental)\n"
+            << "Usage: vocal-psola-render input.wav output.wav semitones "
+               "[key 0-11] [major|minor|chromatic] [tracking 0-100]\n"
+            << "Input: RIFF/WAVE PCM16/24/32 or IEEE float32/64, mono or stereo, 8–384 kHz.\n"
+            << "Output: latency-trimmed IEEE float32 WAV, original duration and channel count.\n"
+            << "Unvoiced/unsupported regions fall back to the original signal using PSOLA coverage.\n"
+            << "Experimental offline render only; the live plugin continues to use Signalsmith.\n";
+        return argc < 2 ? 2 : 0;
+    }
+    if (argc < 4 || argc > 7)
+    {
+        std::cerr << "Argument error: expected input.wav output.wav semitones [key] [scale] [tracking]\n";
+        return 2;
+    }
+
+    float semitones = 0.0f;
+    int key = 0;
+    int scale = 2;
+    float tracking = 50.0f;
+    try
+    {
+        semitones = std::stof(argv[3]);
+        if (argc > 4)
+        {
+            key = std::stoi(argv[4]);
+            if (key < 0 || key > 11)
+                throw std::out_of_range("key must be 0..11");
+        }
+        if (argc > 5 && !parseScale(argv[5], scale))
+            throw std::invalid_argument("scale must be major, minor or chromatic");
+        if (argc > 6)
+        {
+            tracking = std::stof(argv[6]);
+            if (!std::isfinite(tracking) || tracking < 0.0f || tracking > 100.0f)
+                throw std::out_of_range("tracking must be 0..100");
+        }
+    }
+    catch (const std::exception& exception)
+    {
+        std::cerr << "Argument error: " << exception.what() << '\n';
+        return 2;
+    }
+
+    WavAudio audio;
+    std::string error;
+    if (!readWav(argv[1], audio, error, true))
+    {
+        std::cerr << "Input WAV error: " << error << '\n';
+        return 1;
+    }
+    if (audio.channels < 1 || audio.channels > maximumChannels)
+    {
+        std::cerr << "Input WAV error: offline PSOLA supports mono or stereo input\n";
+        return 1;
+    }
+
+    const std::size_t sourceSamples = audio.frames * static_cast<std::size_t>(audio.channels);
+    std::vector<float> rendered;
+    PsolaRenderStats stats;
+    std::vector<MarkSegment> segments;
+    PsolaMarkQualityStats gateStats;
+    PsolaPitchMarkTrackerStats trackerStats;
+
+    // Mark analysis uses the mono analysis channel selected by the corpus
+    // evaluator. Rendering preserves the original stereo samples and image.
+    if (!collectPitchMarkSegments(audio, key, scale, tracking, segments,
+                                  gateStats, trackerStats, error))
+    {
+        std::cerr << "PSOLA analysis error: " << error << '\n';
+        return 1;
+    }
+
+    stats.detectedVoicedFrames = voicedFrameCount_;
+    stats.acceptedFrames = acceptedFrameCount_;
+    stats.acceptedFrameRatio = stats.detectedVoicedFrames > 0
+        ? static_cast<double>(stats.acceptedFrames)
+            / static_cast<double>(stats.detectedVoicedFrames) : 0.0;
+
+    if (!renderPsolaOffline(audio.interleaved, audio.frames, audio.channels,
+                            audio.sampleRate, segments, semitones,
+                            rendered, stats, error))
+    {
+        std::cerr << "PSOLA render error: " << error << '\n';
+        return 1;
+    }
+    if (!writeFloatWav(argv[2], audio.sampleRate, audio.channels, rendered, error))
+    {
+        std::cerr << "Output WAV error: " << error << '\n';
+        return 1;
+    }
+
+    std::cout << std::fixed << std::setprecision(3)
+              << "input=" << argv[1] << '\n'
+              << "output=" << argv[2] << '\n'
+              << "sample_rate_hz=" << audio.sampleRate << '\n'
+              << "channels=" << audio.channels << '\n'
+              << "duration_seconds=" << static_cast<double>(audio.frames) / audio.sampleRate << '\n'
+              << "transpose_semitones=" << semitones << '\n'
+              << "segments=" << stats.segmentCount << '\n'
+              << "mark_count=" << stats.markCount << '\n'
+              << "yin_voiced_frames=" << stats.detectedVoicedFrames << '\n'
+              << "quality_accepted_frames=" << stats.acceptedFrames << '\n'
+              << "accepted_voiced_frame_ratio=" << stats.acceptedFrameRatio << '\n'
+              << "scheduled_grains=" << stats.scheduledEvents << '\n'
+              << "rendered_grains=" << stats.renderer.renderedGrains << '\n'
+              << "unrendered_events=" << stats.eventsNotRendered << '\n'
+              << "late_grains=" << stats.renderer.lateGrains << '\n'
+              << "unavailable_source_grains=" << stats.renderer.unavailableSourceGrains << '\n'
+              << "rejected_grains=" << stats.renderer.rejectedGrains << '\n'
+              << "full_coverage_sample_ratio=" << stats.coverageRatio << '\n'
+              << "internal_latency_samples=" << stats.latencySamples << '\n'
+              << "output_peak_linear=" << stats.peak << '\n'
+              << "output_rms=" << stats.rms << '\n'
+              << "analysis_gate_phase_rejections=" << gateStats.phaseDiscontinuities << '\n'
+              << "tracker_anchored_frames=" << trackerStats.anchoredFrames << '\n'
+              << "tracker_free_running_frames=" << trackerStats.freeRunningFrames << '\n'
+              << "render_scope=experimental_offline_TD_PSOLA_global_transposition\n";
+    return 0;
+}
+#endif
