@@ -97,7 +97,6 @@ void RealtimeTuner::reset() noexcept
     smoothedFormantSemitones = 0.0f;
     activeTargetNote = -1.0f;
     pitchCentreMidi = -1.0f;
-    lastTrackedMidiNote = -1.0f;
     vibratoDeviationHistory.fill(0.0f);
     vibratoHistoryWritePosition = 0;
     vibratoHistoryCount = 0;
@@ -138,7 +137,6 @@ void RealtimeTuner::resetPitchTracking() noexcept
     smoothedCorrection = 0.0f;
     activeTargetNote = -1.0f;
     pitchCentreMidi = -1.0f;
-    lastTrackedMidiNote = -1.0f;
     sustainedNoteSamples = 0;
     vibratoDeviationHistory.fill(0.0f);
     vibratoHistoryWritePosition = 0;
@@ -160,9 +158,14 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
         analysisFrame[i] = analysisRing[(static_cast<std::size_t>(analysisWritePosition) + i)
                                          % analysisRing.size()];
 
+    // Do not feed the immediately preceding raw F0 back into YIN. A single
+    // octave-subharmonic decision can become the next frame's prior and keep
+    // the detector one octave away from the singer for an entire note. The
+    // active path uses independent per-frame F0 candidates and downstream
+    // note/portamento tracking for continuity.
     latestPitch = detector.analyse(analysisFrame.data(), analysisFrame.size(),
                                    analysisRateHz, key, scale, flexTune, tracking,
-                                   minimumHz, maximumHz, lastTrackedMidiNote);
+                                   minimumHz, maximumHz, -1.0f);
 
 #if SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE
     // Optional analysis-only capture. It is disabled by default because the
@@ -209,7 +212,6 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
         portamentoProtectionTarget = pitchMotion.portamento
             ? pitchMotion.correctionProtection : 0.0f;
         samplesSinceVoice = 0;
-        lastTrackedMidiNote = latestPitch.midiNote;
         // Keep the audio target and the editor's note identity on the same
         // hysteresis decision, so vibrato near a scale boundary cannot create
         // false note changes in the Pitch Editor.
@@ -299,8 +301,7 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
         vibratoHistoryWritePosition = 0;
         vibratoHistoryCount = 0;
         sustainedNoteSamples = 0;
-        lastTrackedMidiNote = -1.0f;
-        hasTarget = false;
+            hasTarget = false;
     }
 
     publishPitchFrame();
