@@ -421,6 +421,16 @@ private:
         const double overlapEnd = std::min(currentEnd, previousFrameEndHostSample_);
         const double periodHostSamples = medianPeriodAnalysisSamples
                                        * static_cast<double>(decimationFactor_);
+        // PitchMarkAnalyzer cannot validate a mark too close to the previous
+        // frame's right edge: its correlation template needs forward support.
+        // Exclude that known unsupported tail from the shared-phase comparison,
+        // otherwise a legitimate mark newly visible with full support in this
+        // frame looks like a one-cycle phase jump. The 0.10-period term mirrors
+        // PitchMarkAnalyzer::templateForwardPeriods; two extra samples cover
+        // the analyzer's count-2 interpolation/search boundary.
+        const double previousFrameSupportedEnd = overlapEnd
+            - (2.0 + std::ceil(0.10 * medianPeriodAnalysisSamples))
+                * static_cast<double>(decimationFactor_);
         if (overlapEnd - overlapStart < 2.5 * periodHostSamples) {
             storeFrameMarks(analysis, frameEndHostSample);
             return true;
@@ -435,7 +445,7 @@ private:
             const double currentMark = currentStart
                 + static_cast<double>(analysis.positions[i])
                     * static_cast<double>(decimationFactor_);
-            if (currentMark < overlapStart || currentMark > overlapEnd)
+            if (currentMark < overlapStart || currentMark > previousFrameSupportedEnd)
                 continue;
 
             double nearestError = std::numeric_limits<double>::infinity();
