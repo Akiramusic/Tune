@@ -230,6 +230,9 @@ int main()
                 "pitch-mark tracker finds multiple cycles in a clean voiced frame");
     ok &= check(std::abs(sineMarks.averagePeriodSamples - markRate / 220.0) < 1.0,
                 "fractional pitch marks recover the expected clean-tone period");
+    ok &= check(sineMarks.periodJitterRmsSamples < 0.10f
+                    && sineMarks.maximumPeriodDeviationSamples < 0.20f,
+                "clean-tone pitch marks have low cycle-to-cycle jitter");
 
     std::array<float, 1024> harmonicVoice {};
     for (std::size_t i = 0; i < harmonicVoice.size(); ++i)
@@ -247,6 +250,8 @@ int main()
     ok &= check(harmonicMarks.valid
                     && std::abs(harmonicMarks.averagePeriodSamples - markRate / 110.0) < 2.0,
                 "pitch marks follow the fundamental in a harmonic-rich low voice");
+    ok &= check(harmonicMarks.periodJitterRmsSamples < 0.10f,
+                "harmonic-rich low voice retains stable cycle marks");
 
     std::array<float, 1024> glideVoice {};
     double glidePhase = 0.0;
@@ -262,6 +267,8 @@ int main()
         glideVoice.data(), glideVoice.size(), markRate, 230.0f);
     ok &= check(glideMarks.valid && glideMarks.count >= 4,
                 "pitch marks remain trackable during a moderate vocal portamento");
+    ok &= check(glideMarks.periodJitterRmsSamples > sineMarks.periodJitterRmsSamples,
+                "portamento period changes are measurable rather than flattened");
 
     std::array<float, 1024> markNoise {};
     std::uint32_t markNoiseState = 0x51f15e5du;
