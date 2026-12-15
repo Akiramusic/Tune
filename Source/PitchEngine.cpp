@@ -11,7 +11,9 @@ PitchResult PitchEngine::analyse(const float* samples, std::size_t count, double
                                  float preferredMidiNote) noexcept
 {
     PitchResult result;
-    if (samples == nullptr || sampleRate < 8000.0 || !std::isfinite(sampleRate))
+    if (samples == nullptr || sampleRate < 8000.0 || !std::isfinite(sampleRate)
+        || !std::isfinite(flexTune) || !std::isfinite(tracking)
+        || !std::isfinite(minimumHz) || !std::isfinite(maximumHz))
         return result;
 
     // Analyse at <=24 kHz so the same fixed window covers bass vocals at common
