@@ -139,6 +139,148 @@ int main() {
     ok &= check(shadow.stats().failedBlocks == 2,
                 "counts malformed or out-of-capacity blocks");
 
+
+    // Reuse the private shadow engine for a stronger callback/rate stress pass.
+    // Marks come from a deterministic, harmonic-rich 220 Hz signal with gentle
+    // 5 Hz vibrato. Callback sizes intentionally vary to expose hidden
+    // assumptions about fixed DAW block sizes.
+    constexpr std::array<double, 4> stressSampleRates {
+        44100.0, 48000.0, 96000.0, 192000.0
+    };
+    constexpr std::array<int, 5> callbackSizes { 64, 127, 256, 511, 1024 };
+    constexpr std::array<float, 2> stressHarmonics { 0.14f, 0.09f };
+    std::array<float, 1024> stressLeft {};
+    std::array<float, 1024> stressRight {};
+    const float* stressInputs[2] { stressLeft.data(), stressRight.data() };
+    std::array<double, 64> stressMarks {};
+    std::size_t stressRatesWithCoverage = 0;
+    std::size_t stressTotalBlocks = 0;
+    std::size_t stressTotalRenderedGrains = 0;
+
+    for (const double rate : stressSampleRates) {
+        constexpr std::uint32_t analysisLookAhead = 512;
+        constexpr std::uint32_t grainHalfWindow = 1024;
+        const auto futureMarkSupport = static_cast<std::uint32_t>(
+            std::ceil((rate / spirit::PsolaGrainScheduler::minimumSupportedFundamentalHz)
+                      * 0.55));
+        const auto minimumLatency = spirit::PsolaGrainScheduler::requiredLatencySamples(
+            analysisLookAhead, grainHalfWindow, futureMarkSupport);
+        const auto latency = minimumLatency + 256u;
+
+        ok &= check(shadow.prepare(rate, 2, latency, analysisLookAhead,
+                                   static_cast<float>(grainHalfWindow)),
+                    "prepares PSOLA shadow at each supported host sample rate");
+        if (!shadow.isPrepared())
+            continue;
+
+        const auto totalSamples = static_cast<std::uint64_t>(rate * 0.45);
+        std::uint64_t blockStart = 0;
+        std::size_t blockOrdinal = 0;
+        std::uint64_t blockCount = 0;
+        std::size_t renderedGrains = 0;
+        double phaseCycles = 0.37;
+        double nextCycle = 1.0;
+        double maximumBlockCoverage = 0.0;
+
+        while (blockStart < totalSamples) {
+            const int requestedBlock = callbackSizes[blockOrdinal % callbackSizes.size()];
+            const int samples = static_cast<int>(std::min<std::uint64_t>(
+                static_cast<std::uint64_t>(requestedBlock), totalSamples - blockStart));
+            std::size_t markCount = 0;
+
+            for (int i = 0; i < samples; ++i) {
+                const auto absoluteSample = blockStart + static_cast<std::uint64_t>(i);
+                const double timeSeconds = static_cast<double>(absoluteSample) / rate;
+                const double vibratoSemitones =
+                    0.18 * std::sin(2.0 * pi * 5.0 * timeSeconds);
+                const double instantaneousHz =
+                    220.0 * std::pow(2.0, vibratoSemitones / 12.0);
+                const double phase = 2.0 * pi * phaseCycles;
+
+                stressLeft[static_cast<std::size_t>(i)] = static_cast<float>(
+                    0.48 * std::sin(phase)
+                    + stressHarmonics[0] * std::sin(2.0 * phase)
+                    + stressHarmonics[1] * std::sin(3.0 * phase));
+                stressRight[static_cast<std::size_t>(i)] = static_cast<float>(
+                    0.31 * std::sin(phase + 0.19)
+                    + 0.08 * std::sin(2.0 * phase + 0.38));
+
+                const double phaseIncrement = instantaneousHz / rate;
+                if (phaseCycles < nextCycle
+                    && phaseCycles + phaseIncrement >= nextCycle) {
+                    if (markCount < stressMarks.size()) {
+                        stressMarks[markCount++] = static_cast<double>(absoluteSample)
+                            + (nextCycle - phaseCycles) / phaseIncrement;
+                    } else {
+                        ok &= check(false, "stress mark buffer remains within its fixed capacity");
+                    }
+                    nextCycle += 1.0;
+                }
+                phaseCycles += phaseIncrement;
+            }
+
+            const auto report = shadow.processBlock(
+                stressInputs, 2, blockStart, samples,
+                stressMarks.data(), markCount, static_cast<float>(rate / 220.0));
+            ok &= check(report.success,
+                        "variable-size callback is accepted at every host rate");
+            ok &= check(report.outputStartSample == blockStart
+                            && report.outputSamples == samples,
+                        "variable callback preserves the absolute output timeline");
+            ok &= check(std::isfinite(report.coverageFraction)
+                            && std::isfinite(report.meanCoverage)
+                            && std::isfinite(report.outputRms)
+                            && std::isfinite(report.outputPeak),
+                        "stress metrics remain finite across callback sizes");
+
+            const float* outLeft = shadow.outputChannel(0);
+            const float* outRight = shadow.outputChannel(1);
+            const float* outCoverage = shadow.coverage();
+            ok &= check(outLeft != nullptr && outRight != nullptr && outCoverage != nullptr,
+                        "stress pass exposes prepared stereo output and coverage");
+            if (outLeft != nullptr && outRight != nullptr && outCoverage != nullptr) {
+                for (int i = 0; i < samples; ++i) {
+                    ok &= check(std::isfinite(outLeft[i]) && std::isfinite(outRight[i])
+                                    && std::isfinite(outCoverage[i]),
+                                "stress output remains finite sample by sample");
+                }
+            }
+
+            maximumBlockCoverage = std::max(
+                maximumBlockCoverage, static_cast<double>(report.coverageFraction));
+            renderedGrains += report.renderedGrains;
+            ++blockCount;
+            ++stressTotalBlocks;
+            blockStart += static_cast<std::uint64_t>(samples);
+            ++blockOrdinal;
+        }
+
+        ok &= check(shadow.stats().processedBlocks == blockCount
+                        && shadow.stats().failedBlocks == 0,
+                    "all variable-size blocks complete without engine failures");
+        ok &= check(shadow.stats().timelineDiscontinuities == 0,
+                    "ordinary callback-size changes do not reset the sample timeline");
+        ok &= check(renderedGrains > 0 && shadow.stats().coveredOutputSamples > 0,
+                    "voiced stress signal produces rendered grains and delayed coverage");
+        ok &= check(maximumBlockCoverage > 0.25,
+                    "stress render reaches meaningful overlap coverage");
+        ok &= check(shadow.stats().nonFiniteInputSamples == 0
+                        && shadow.stats().nonFiniteOutputSamples == 0,
+                    "finite stress input stays finite through the renderer");
+        ok &= check(shadow.reportedShadowLatencySamples() == latency
+                        && shadow.outputLookAheadSamples() == grainHalfWindow,
+                    "reported shadow latency matches its prepared host-rate budget");
+
+        if (shadow.stats().coveredOutputSamples > 0)
+            ++stressRatesWithCoverage;
+        stressTotalRenderedGrains += renderedGrains;
+    }
+
+    ok &= check(stressRatesWithCoverage == stressSampleRates.size(),
+                "all four host sample rates produce valid PSOLA coverage");
+    ok &= check(stressTotalBlocks > 300 && stressTotalRenderedGrains > 100,
+                "stress pass exercises hundreds of variable callbacks and grains");
+
     if (!ok)
         return 1;
     std::cout << "SPIRIT TUNE PSOLA shadow engine tests passed\n";
