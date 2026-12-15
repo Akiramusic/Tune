@@ -50,6 +50,7 @@ target_sources(SpiritTune PRIVATE
     Source/PsolaWindow.h
     Source/PsolaGrainScheduler.h
     Source/PsolaGrainRenderer.h
+    Source/PsolaPitchMarkAdapter.h
     Source/RealtimeTuner.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -113,4 +114,13 @@ if(BUILD_TESTING)
     )
     target_compile_features(SpiritTune_PsolaRendererTests PRIVATE cxx_std_17)
     add_test(NAME SpiritTune_PsolaRendererTests COMMAND SpiritTune_PsolaRendererTests)
+
+    add_executable(SpiritTune_PsolaMarkAdapterTests
+        Tests/PsolaPitchMarkAdapterTests.cpp
+        Source/PsolaPitchMarkAdapter.h
+        Source/PsolaGrainScheduler.h
+        Source/PitchMarkAnalyzer.h
+    )
+    target_compile_features(SpiritTune_PsolaMarkAdapterTests PRIVATE cxx_std_17)
+    add_test(NAME SpiritTune_PsolaMarkAdapterTests COMMAND SpiritTune_PsolaMarkAdapterTests)
 endif()
