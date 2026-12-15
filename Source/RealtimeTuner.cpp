@@ -20,6 +20,9 @@ void RealtimeTuner::prepare(double sampleRate, int /*maximumBlockSize*/, int cha
         decimationFactor > 1 ? static_cast<std::uint32_t>(antiAliasTaps / 2) : 0u);
     psolaGrainScheduler.prepare(sampleRateHz, 1u);
     psolaPitchMarkAdapter.reset();
+    psolaMarkQualityGate.prepare(
+        analysisRateHz, static_cast<std::uint32_t>(decimationFactor),
+        static_cast<std::uint32_t>(analysisInterval));
 
     // Windowed-sinc FIR low-pass before decimation. The cutoff is 90% of the
     // post-decimation Nyquist frequency; a Blackman window controls stop-band
@@ -74,6 +77,7 @@ void RealtimeTuner::reset() noexcept
     psolaAnalysisClock.reset();
     psolaGrainScheduler.reset();
     psolaPitchMarkAdapter.reset();
+    psolaMarkQualityGate.reset();
     antiAliasHistory.fill(0.0f);
     antiAliasWritePosition = 0;
     channelEnergySmoothed.fill(0.0);
@@ -116,6 +120,7 @@ void RealtimeTuner::resetPitchTracking() noexcept
     psolaAnalysisClock.reset();
     psolaGrainScheduler.reset();
     psolaPitchMarkAdapter.reset();
+    psolaMarkQualityGate.reset();
     antiAliasHistory.fill(0.0f);
     antiAliasWritePosition = 0;
     channelEnergySmoothed.fill(0.0);
@@ -157,13 +162,18 @@ void RealtimeTuner::analyseLatestFrame(int key, int scale, float flexTune, float
     // Optional analysis-only capture. It is disabled by default because the
     // correlation-based pitch-mark pass is not part of the production callback
     // until its worst-case CPU budget is measured on target hosts.
-    if (latestPitch.voiced && psolaAnalysisClock.hasTimestamp())
+    if (psolaAnalysisClock.hasTimestamp())
     {
         const auto marks = PitchMarkAnalyzer::analyse(
             analysisFrame.data(), analysisFrame.size(),
             analysisRateHz, latestPitch.frequencyHz);
-        psolaPitchMarkAdapter.pushFrame(
-            marks, analysisFrame.size(), psolaAnalysisClock, psolaGrainScheduler);
+        const auto quality = psolaMarkQualityGate.evaluate(
+            marks, latestPitch.frequencyHz,
+            psolaAnalysisClock.latestEffectiveHostSamplePosition(),
+            latestPitch.voiced);
+        if (quality.accepted)
+            psolaPitchMarkAdapter.pushFrame(
+                marks, analysisFrame.size(), psolaAnalysisClock, psolaGrainScheduler);
     }
 #endif
     // YIN confidence is a periodicity measure, not a probability. Convert it
