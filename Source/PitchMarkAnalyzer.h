@@ -86,19 +86,20 @@ public:
         result.count = 1;
         float periodEstimate = initialPeriod;
         float previousPeriodDelta = 0.0f;
+        float lastPeriodDelta = 0.0f;
         double correlationSum = 0.0;
 
         while (result.count < PitchMarkAnalysis::capacity)
         {
-            const float trend = previousPeriodDelta * (periodEstimate - previousPeriodDelta) > 0.0f
-                ? std::clamp(previousPeriodDelta, -0.04f * periodEstimate,
+            const float trend = previousPeriodDelta * lastPeriodDelta > 0.0f
+                ? std::clamp(lastPeriodDelta, -0.04f * periodEstimate,
                              0.04f * periodEstimate)
                 : 0.0f;
             const float predictedPeriod = std::clamp(
                 periodEstimate + trend, minimumPeriodSamples, maximumPeriodSamples);
             const int lagMinimum = std::max(2, static_cast<int>(
                 std::floor(predictedPeriod * searchLowerRatio)));
-            const int lagMaximum = std::min(maximumSearchLag, static_cast<int>(
+            const int lagMaximum = std::min(maximumLagSamples, static_cast<int>(
                 std::ceil(predictedPeriod * searchUpperRatio)));
 
             const float previousMark = result.positions[result.count - 1];
@@ -150,7 +151,8 @@ public:
             const float measuredPeriod = refinedLag;
             result.positions[result.count++] = previousMark + measuredPeriod;
             correlationSum += bestCorrelation;
-            previousPeriodDelta = measuredPeriod - periodEstimate;
+            previousPeriodDelta = lastPeriodDelta;
+            lastPeriodDelta = measuredPeriod - periodEstimate;
             periodEstimate = measuredPeriod;
         }
 
