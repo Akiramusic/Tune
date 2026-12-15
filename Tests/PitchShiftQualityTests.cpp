@@ -1,0 +1,277 @@
+#include "../Source/PitchEngine.h"
+#include "signalsmith-stretch.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+namespace
+{
+constexpr double pi = 3.14159265358979323846;
+
+struct RenderedAudio
+{
+    std::vector<float> samples;
+    int reportedLatency = 0;
+};
+
+RenderedAudio render(const std::vector<float>& input, double sampleRate,
+                     float transposeSemitones, float tonalityLimitHz,
+                     float formantBaseHz, bool compensateFormants)
+{
+    constexpr int blockSize = 256;
+    if (input.empty() || input.size() % blockSize != 0)
+        return {};
+
+    signalsmith::stretch::SignalsmithStretch<float> shifter(0x535049524954ULL);
+    shifter.configure(1, 2048, blockSize, true);
+    shifter.setTransposeSemitones(
+        transposeSemitones,
+        tonalityLimitHz > 0.0f ? tonalityLimitHz / static_cast<float>(sampleRate) : 0.0f);
+    shifter.setFormantBase(formantBaseHz > 0.0f
+        ? formantBaseHz / static_cast<float>(sampleRate) : 0.0f);
+    shifter.setFormantFactor(1.0f, compensateFormants);
+
+    RenderedAudio result;
+    result.samples.resize(input.size(), 0.0f);
+    result.reportedLatency = shifter.inputLatency() + shifter.outputLatency();
+
+    std::array<float*, 1> inputPointers {};
+    std::array<float*, 1> outputPointers {};
+    for (std::size_t offset = 0; offset < input.size(); offset += blockSize)
+    {
+        inputPointers[0] = const_cast<float*>(input.data() + offset);
+        outputPointers[0] = result.samples.data() + offset;
+        shifter.process(inputPointers.data(), blockSize,
+                        outputPointers.data(), blockSize);
+    }
+    return result;
+}
+
+std::vector<float> makeSine(double sampleRate, float frequencyHz)
+{
+    const auto requested = static_cast<std::size_t>(sampleRate * 1.5);
+    const auto count = (requested / 256u) * 256u;
+    std::vector<float> result(count);
+    for (std::size_t i = 0; i < count; ++i)
+        result[i] = 0.4f * std::sin(
+            2.0 * pi * static_cast<double>(frequencyHz)
+            * static_cast<double>(i) / sampleRate);
+    return result;
+}
+
+std::vector<float> makeSyntheticVowel(double sampleRate, float fundamentalHz)
+{
+    const auto requested = static_cast<std::size_t>(sampleRate * 1.5);
+    const auto count = (requested / 256u) * 256u;
+    std::vector<float> result(count, 0.0f);
+
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const double time = static_cast<double>(i) / sampleRate;
+        double sample = 0.0;
+        for (int harmonic = 1; harmonic <= 80; ++harmonic)
+        {
+            const double frequency = static_cast<double>(fundamentalHz * harmonic);
+            if (frequency >= sampleRate * 0.45)
+                break;
+
+            const auto gaussian = [](double f, double centre, double width)
+            {
+                const double distance = (f - centre) / width;
+                return std::exp(-0.5 * distance * distance);
+            };
+            const double envelope = 0.012
+                + 0.75 * gaussian(frequency, 720.0, 145.0)
+                + 0.56 * gaussian(frequency, 1280.0, 210.0)
+                + 0.30 * gaussian(frequency, 2750.0, 430.0);
+            const double phase = 0.17 * harmonic;
+            sample += envelope * std::sin(2.0 * pi * frequency * time + phase);
+        }
+        result[i] = static_cast<float>(0.12 * sample);
+    }
+    return result;
+}
+
+spirit::PitchResult analysePitch(const std::vector<float>& audio,
+                                 double sampleRate, std::size_t start)
+{
+    spirit::PitchEngine detector;
+    const int decimation = std::max(1, static_cast<int>(std::ceil(sampleRate / 24000.0)));
+    const std::size_t required =
+        (spirit::PitchEngine::windowSize - 1) * static_cast<std::size_t>(decimation) + 1;
+    if (start > audio.size() || required > audio.size() - start)
+        return {};
+    return detector.analyse(audio.data() + start, required, sampleRate,
+                            0, 2, 0.0f, 50.0f, 55.0f, 1200.0f);
+}
+
+double zeroCrossingFrequency(const std::vector<float>& audio, double sampleRate,
+                             std::size_t start, std::size_t count)
+{
+    if (start >= audio.size() || count < 2 || count > audio.size() - start)
+        return 0.0;
+
+    double firstCrossing = -1.0;
+    double lastCrossing = -1.0;
+    int crossings = 0;
+    for (std::size_t i = start + 1; i < start + count; ++i)
+    {
+        const float previous = audio[i - 1];
+        const float current = audio[i];
+        if (previous <= 0.0f && current > 0.0f)
+        {
+            const double denominator = static_cast<double>(current) - previous;
+            if (denominator <= 1.0e-12)
+                continue;
+            const double fraction = -static_cast<double>(previous) / denominator;
+            const double position = static_cast<double>(i - 1) + fraction;
+            if (firstCrossing < 0.0)
+                firstCrossing = position;
+            lastCrossing = position;
+            ++crossings;
+        }
+    }
+
+    if (crossings < 2 || lastCrossing <= firstCrossing)
+        return 0.0;
+    return static_cast<double>(crossings - 1) * sampleRate
+        / (lastCrossing - firstCrossing);
+}
+
+double harmonicBandEnergy(const std::vector<float>& audio, double sampleRate,
+                          std::size_t start, std::size_t count, double fundamentalHz,
+                          double lowerHz, double upperHz)
+{
+    if (start >= audio.size() || count == 0 || count > audio.size() - start
+        || fundamentalHz <= 0.0)
+        return 0.0;
+
+    double energy = 0.0;
+    const int firstHarmonic = std::max(1, static_cast<int>(std::ceil(lowerHz / fundamentalHz)));
+    const int lastHarmonic = static_cast<int>(std::floor(upperHz / fundamentalHz));
+    for (int harmonic = firstHarmonic; harmonic <= lastHarmonic; ++harmonic)
+    {
+        const double frequency = fundamentalHz * harmonic;
+        double real = 0.0;
+        double imaginary = 0.0;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const double phase = 2.0 * pi * frequency * static_cast<double>(i) / sampleRate;
+            const double value = audio[start + i];
+            real += value * std::cos(phase);
+            imaginary -= value * std::sin(phase);
+        }
+        const double amplitude = 2.0 * std::hypot(real, imaginary)
+            / static_cast<double>(count);
+        energy += amplitude * amplitude;
+    }
+    return energy;
+}
+
+bool check(bool condition, const char* message)
+{
+    if (!condition)
+        std::cerr << "FAILED: " << message << '\n';
+    return condition;
+}
+}
+
+int main()
+{
+    bool ok = true;
+    constexpr std::array<double, 4> sampleRates { 44100.0, 48000.0, 96000.0, 192000.0 };
+    constexpr float inputFrequency = 220.0f;
+    constexpr float shiftSemitones = 5.0f;
+    const float expectedFrequency = inputFrequency * std::pow(2.0f, shiftSemitones / 12.0f);
+
+    for (const double sampleRate : sampleRates)
+    {
+        const auto input = makeSine(sampleRate, inputFrequency);
+        const auto shifted = render(input, sampleRate, shiftSemitones,
+                                    8000.0f, inputFrequency, true);
+        const auto pitch = analysePitch(shifted.samples, sampleRate,
+                                        static_cast<std::size_t>(sampleRate * 0.30));
+        const double cents = pitch.voiced
+            ? 1200.0 * std::log2(static_cast<double>(pitch.frequencyHz) / expectedFrequency)
+            : 1.0e9;
+        std::cout << "sampleRate=" << sampleRate
+                  << " shiftedPitchHz=" << pitch.frequencyHz
+                  << " centsError=" << cents
+                  << " reportedLatency=" << shifted.reportedLatency << '\n';
+        ok &= check(pitch.voiced && std::abs(cents) < 35.0,
+                    "Signalsmith vocal-range pitch shift remains accurate across sample rates");
+        ok &= check(shifted.reportedLatency > 0,
+                    "Signalsmith reports a positive processing latency");
+    }
+
+    // Validate the documented tonality-limit map above 8 kHz. Lower vocal
+    // fundamentals still receive the requested semitone ratio, while upper
+    // partials approach a constant frequency offset instead of moving by the
+    // full ratio. This protects some high-frequency brightness.
+    constexpr double highRate = 44100.0;
+    constexpr float highToneHz = 10000.0f;
+    constexpr float highShift = 3.0f;
+    const auto highInput = makeSine(highRate, highToneHz);
+    const auto highShifted = render(highInput, highRate, highShift,
+                                    8000.0f, 0.0f, false);
+    const double ratio = std::pow(2.0, static_cast<double>(highShift) / 12.0);
+    const double expectedHighTone = highToneHz + (ratio - 1.0) * 8000.0;
+    const double measuredHighTone = zeroCrossingFrequency(
+        highShifted.samples, highRate, static_cast<std::size_t>(highRate * 0.30),
+        static_cast<std::size_t>(highRate * 0.30));
+    const double highToneCents = measuredHighTone > 0.0
+        ? 1200.0 * std::log2(measuredHighTone / expectedHighTone) : 1.0e9;
+    std::cout << "tonalityLimit expectedHighHz=" << expectedHighTone
+              << " measuredHighHz=" << measuredHighTone
+              << " centsError=" << highToneCents << '\n';
+    ok &= check(measuredHighTone > 0.0 && std::abs(highToneCents) < 45.0,
+                "Signalsmith tonality limit preserves the documented high-frequency mapping");
+
+    // Formant metrics are recorded rather than hard-gated until their thresholds
+    // are calibrated with a larger range of real vocal recordings.
+    constexpr double formantRate = 48000.0;
+    constexpr float vowelF0 = 220.0f;
+    const auto vowelInput = makeSyntheticVowel(formantRate, vowelF0);
+    const auto vowelPlain = render(vowelInput, formantRate, shiftSemitones,
+                                   8000.0f, vowelF0, false);
+    const auto vowelCompensated = render(vowelInput, formantRate, shiftSemitones,
+                                         8000.0f, vowelF0, true);
+    const auto plainPitch = analysePitch(vowelPlain.samples, formantRate,
+                                         static_cast<std::size_t>(formantRate * 0.30));
+    const auto compensatedPitch = analysePitch(vowelCompensated.samples, formantRate,
+                                                static_cast<std::size_t>(formantRate * 0.30));
+    const std::size_t metricStart = static_cast<std::size_t>(formantRate * 0.45);
+    const std::size_t metricLength = 8192;
+    const double inputF1 = harmonicBandEnergy(vowelInput, formantRate, metricStart,
+        metricLength, vowelF0, 550.0, 900.0);
+    const double inputF2 = harmonicBandEnergy(vowelInput, formantRate, metricStart,
+        metricLength, vowelF0, 1000.0, 1550.0);
+    const double plainF1 = harmonicBandEnergy(vowelPlain.samples, formantRate, metricStart,
+        metricLength, expectedFrequency, 550.0, 900.0);
+    const double plainF2 = harmonicBandEnergy(vowelPlain.samples, formantRate, metricStart,
+        metricLength, expectedFrequency, 1000.0, 1550.0);
+    const double compensatedF1 = harmonicBandEnergy(vowelCompensated.samples, formantRate,
+        metricStart, metricLength, expectedFrequency, 550.0, 900.0);
+    const double compensatedF2 = harmonicBandEnergy(vowelCompensated.samples, formantRate,
+        metricStart, metricLength, expectedFrequency, 1000.0, 1550.0);
+    const double inputRatio = inputF1 / std::max(inputF2, 1.0e-20);
+    const double plainRatio = plainF1 / std::max(plainF2, 1.0e-20);
+    const double compensatedRatio = compensatedF1 / std::max(compensatedF2, 1.0e-20);
+    std::cout << "formants inputF1F2=" << inputRatio
+              << " uncompensatedF1F2=" << plainRatio
+              << " compensatedF1F2=" << compensatedRatio
+              << " plainPitchHz=" << plainPitch.frequencyHz
+              << " compensatedPitchHz=" << compensatedPitch.frequencyHz << '\n';
+    ok &= check(plainPitch.voiced && compensatedPitch.voiced,
+                "Synthetic vowel remains voiced through both formant settings");
+
+    if (!ok)
+        return 1;
+
+    std::cout << "SPIRIT TUNE pitch-shift quality baseline passed\n";
+    return 0;
+}
