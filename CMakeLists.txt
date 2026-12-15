@@ -47,6 +47,7 @@ target_sources(SpiritTune PRIVATE
     Source/PitchMotion.h
     Source/VocalTransientGuard.h
     Source/PitchMarkAnalyzer.h
+    Source/PsolaWindow.h
     Source/RealtimeTuner.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -76,6 +77,7 @@ if(BUILD_TESTING)
         Source/PitchMotion.h
         Source/VocalTransientGuard.h
         Source/PitchMarkAnalyzer.h
+        Source/PsolaWindow.h
         Source/PitchEngine.cpp
     )
     target_compile_features(SpiritTune_PitchTests PRIVATE cxx_std_17)
@@ -83,6 +85,7 @@ if(BUILD_TESTING)
     add_executable(SpiritTune_ShifterQualityTests
         Tests/PitchShiftQualityTests.cpp
         Source/PitchMarkAnalyzer.h
+        Source/PsolaWindow.h
         Source/PitchEngine.cpp
     )
     target_compile_features(SpiritTune_ShifterQualityTests PRIVATE cxx_std_17)
