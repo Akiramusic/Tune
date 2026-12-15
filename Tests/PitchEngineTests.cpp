@@ -125,6 +125,22 @@ int main()
     ok &= check(!spirit::phraseEditRangeContains(false, 6.0, 201, 4.0, 8.0, 100, 200),
                 "legacy sample-anchored phrase respects its sample end");
 
+    ok &= check(spirit::ppqPhraseContains(4.0, 4.0, 8.0),
+                "musical phrase includes its start boundary");
+    ok &= check(!spirit::ppqPhraseContains(8.0, 4.0, 8.0),
+                "musical phrase excludes its end boundary");
+    ok &= check(spirit::ppqPhraseContains(8.0, 8.0, 12.0),
+                "next adjacent phrase owns the shared boundary");
+    ok &= check(!spirit::ppqPhraseContains(8.0, 8.0, 8.0),
+                "zero-length musical phrase is never active");
+    ok &= check(std::abs(spirit::midpointPpq(4.0, 4.2) - 4.1) < 1.0e-12,
+                "adjacent note PPQ boundary is the exact midpoint");
+    ok &= check(std::isnan(spirit::midpointPpq(4.0,
+                    std::numeric_limits<double>::quiet_NaN())),
+                "invalid PPQ timestamp cannot create a musical boundary");
+    ok &= check(spirit::midpointSample(100, 200) == 150,
+                "adjacent note sample boundary uses midpoint");
+
     if (!ok)
         return 1;
 
