@@ -156,23 +156,31 @@ int main()
 
     spirit::PitchMotionTracker abruptAttack;
     spirit::PitchMotionAnalysis abruptResult;
-    const std::array<float, 8> abruptNotes { 60.0f, 60.0f, 60.0f, 64.0f,
-                                              64.0f, 64.0f, 64.0f, 64.0f };
-    for (const float note : abruptNotes)
-        abruptResult = abruptAttack.push(note, analysisHopSeconds);
+    for (int frame = 0; frame < 16; ++frame)
+        abruptResult = abruptAttack.push(frame < 8 ? 60.0f : 64.0f,
+                                         analysisHopSeconds);
     ok &= check(!abruptResult.portamento,
                 "an abrupt note change is not mistaken for a continuous glide");
 
+    // Protection must stop when the singer lands, rather than lingering for
+    // the entire long analysis window.
+    for (int frame = 0; frame < 3; ++frame)
+        risingResult = risingGlide.push(61.5f, analysisHopSeconds);
+    ok &= check(!risingResult.portamento && risingResult.correctionProtection == 0.0f,
+                "portamento protection releases promptly once pitch motion stops");
+
     spirit::PitchMotionTracker resetMotion;
-    for (int frame = 0; frame < 4; ++frame)
-        resetMotion.push(60.0f + 0.10f * static_cast<float>(frame), analysisHopSeconds);
+    spirit::PitchMotionAnalysis resetResult;
+    for (int frame = 0; frame < 16; ++frame)
+        resetResult = resetMotion.push(60.0f + 0.10f * static_cast<float>(frame),
+                                       analysisHopSeconds);
+    ok &= check(resetResult.portamento, "reset fixture first establishes an active glide");
     resetMotion.push(std::numeric_limits<float>::quiet_NaN(), analysisHopSeconds);
-    spirit::PitchMotionAnalysis afterGap;
-    for (int frame = 0; frame < 4; ++frame)
-        afterGap = resetMotion.push(61.0f + 0.10f * static_cast<float>(frame),
-                                    analysisHopSeconds);
-    ok &= check(!afterGap.portamento,
-                "invalid pitch frames reset portamento history");
+    for (int frame = 0; frame < 13; ++frame)
+        resetResult = resetMotion.push(61.0f + 0.10f * static_cast<float>(frame),
+                                       analysisHopSeconds);
+    ok &= check(!resetResult.portamento,
+                "invalid pitch frames clear the previous glide history");
 
     // One-pole smoothing uses elapsed time, not a fixed per-block coefficient:
     // equivalent durations at different host rates must produce the same value.
