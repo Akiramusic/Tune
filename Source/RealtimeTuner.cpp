@@ -325,7 +325,7 @@ float RealtimeTuner::getPhraseNoteOffset(std::uint64_t startSample, std::uint64_
         const bool samePpq = ppqValid && slotPpq
             && ppqPositionsMatch(slot.startPpq.load(std::memory_order_relaxed), startPpq)
             && ppqPositionsMatch(slot.endPpq.load(std::memory_order_relaxed), endPpq);
-        const bool sameSamples = (!ppqValid || !slotPpq)
+        const bool sameSamples = !slotPpq
             && slot.startSample.load(std::memory_order_relaxed) == startSample
             && slot.endSample.load(std::memory_order_relaxed) == endSample;
         if (slot.enabled.load(std::memory_order_acquire) && (samePpq || sameSamples)
