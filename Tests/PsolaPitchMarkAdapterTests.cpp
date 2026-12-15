@@ -72,8 +72,9 @@ int main() {
     spirit::PsolaAnalysisClock emptyClock;
     ok &= check(emptyClock.prepare(2, 31),
                 "empty clock prepares before its first decimated sample");
-    ok &= check(!emptyClockAdapter.pushFrame(clockFrame, 1024, emptyClock,
-                                               emptyClockScheduler),
+    ok &= check(!emptyClockAdapter.pushFrame(
+                    makeFrame(200.25f, 420.25f, 640.25f), 1024, emptyClock,
+                    emptyClockScheduler),
                 "adapter rejects a frame until the decimator has produced a timestamp");
 
     spirit::PsolaGrainScheduler clockScheduler;
