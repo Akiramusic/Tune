@@ -77,24 +77,25 @@ int main() {
         warmupTransition.observe(
             warmupQuality, true, 0.0f, true, true, true);
     spirit::PsolaHybridAlignedMixer warmupMixer;
+    spirit::PsolaHybridAlignedOutput warmupOutput;
     ok &= check(warmupMixer.prepare(shortPlan, 1),
                 "prepares mixer warm-up guard delay plan");
     for (std::uint32_t sample = 0; sample <= 10u; ++sample)
     {
         ok &= check(warmupMixer.processSample(
                         0.25f, 0.0f, 0.25f, 0.0f,
-                        warmupTransition, output),
+                        warmupTransition, warmupOutput),
                     "processes the mixer warm-up guard sample");
         if (sample < 10u) {
-            ok &= check(!output.bothPathsPrimed
-                            && output.weights.signalsmith == 1.0f
-                            && output.weights.psola == 0.0f
-                            && std::abs(output.left - 0.25f) < 1.0e-7f
+            ok &= check(!warmupOutput.bothPathsPrimed
+                            && warmupOutput.weights.signalsmith == 1.0f
+                            && warmupOutput.weights.psola == 0.0f
+                            && std::abs(warmupOutput.left - 0.25f) < 1.0e-7f
                             && warmupTransition.blendAmount() == 0.0f,
                         "unprimed PSOLA history cannot attenuate or advance the crossfade");
         } else {
-            ok &= check(output.bothPathsPrimed
-                            && output.weights.psola > 0.0f
+            ok &= check(warmupOutput.bothPathsPrimed
+                            && warmupOutput.weights.psola > 0.0f
                             && warmupTransition.blendAmount() > 0.0f,
                         "the crossfade starts only after both aligned paths are primed");
         }
