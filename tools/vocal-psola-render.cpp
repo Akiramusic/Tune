@@ -665,6 +665,33 @@ bool runSelfTest(std::string& error)
     const double autoCentsError = autoFrequency > 0.0
         ? std::abs(1200.0 * std::log2(autoFrequency / 440.0)) : 1.0e9;
 
+    // Exercise a target change inside the phrase: +12 semitones first, then
+    // unity. This catches implementations that only pass a constant-ratio test.
+    MarkSegment transitionSegment = segment;
+    for (std::size_t i = 0; i < transitionSegment.marks.size(); ++i)
+        transitionSegment.correctionSemitones[i] =
+            transitionSegment.marks[i] < static_cast<double>(frames) * 0.5
+                ? 12.0f : 0.0f;
+
+    std::vector<float> transitionOutput;
+    PsolaRenderStats transitionStats;
+    if (!renderPsolaOffline(source, frames, 1, sampleRate, { transitionSegment },
+                            0.0f, true, transitionOutput, transitionStats, error))
+        return false;
+
+    const auto earlyPeriod = estimatePeriodByAutocorrelation(
+        transitionOutput, 5000, 18000, 70, 130);
+    const auto latePeriod = estimatePeriodByAutocorrelation(
+        transitionOutput, 27000, 40000, 160, 240);
+    const double earlyFrequency = earlyPeriod > 0.0
+        ? sampleRate / earlyPeriod : 0.0;
+    const double lateFrequency = latePeriod > 0.0
+        ? sampleRate / latePeriod : 0.0;
+    const double earlyCentsError = earlyFrequency > 0.0
+        ? std::abs(1200.0 * std::log2(earlyFrequency / 440.0)) : 1.0e9;
+    const double lateCentsError = lateFrequency > 0.0
+        ? std::abs(1200.0 * std::log2(lateFrequency / 220.0)) : 1.0e9;
+
     const auto passesQualityChecks = [](const PsolaRenderStats& stats,
                                         double centsError) noexcept
     {
@@ -677,21 +704,30 @@ bool runSelfTest(std::string& error)
     };
 
     if (!passesQualityChecks(fixedStats, fixedCentsError)
-        || !passesQualityChecks(autoStats, autoCentsError))
+        || !passesQualityChecks(autoStats, autoCentsError)
+        || !passesQualityChecks(transitionStats, std::max(earlyCentsError, lateCentsError)))
     {
         std::ostringstream message;
         message << "PSOLA offline self-test failed: fixed_hz=" << fixedFrequency
                 << " fixed_cents_error=" << fixedCentsError
                 << " auto_hz=" << autoFrequency
                 << " auto_cents_error=" << autoCentsError
+                << " transition_early_hz=" << earlyFrequency
+                << " transition_early_cents_error=" << earlyCentsError
+                << " transition_late_hz=" << lateFrequency
+                << " transition_late_cents_error=" << lateCentsError
                 << " fixed_grains=" << fixedStats.renderer.renderedGrains
                 << " auto_grains=" << autoStats.renderer.renderedGrains
+                << " transition_grains=" << transitionStats.renderer.renderedGrains
                 << " fixed_coverage=" << fixedStats.coverageRatio
                 << " auto_coverage=" << autoStats.coverageRatio
+                << " transition_coverage=" << transitionStats.coverageRatio
                 << " fixed_late=" << fixedStats.renderer.lateGrains
                 << " auto_late=" << autoStats.renderer.lateGrains
+                << " transition_late=" << transitionStats.renderer.lateGrains
                 << " fixed_unavailable=" << fixedStats.renderer.unavailableSourceGrains
-                << " auto_unavailable=" << autoStats.renderer.unavailableSourceGrains;
+                << " auto_unavailable=" << autoStats.renderer.unavailableSourceGrains
+                << " transition_unavailable=" << transitionStats.renderer.unavailableSourceGrains;
         error = message.str();
         return false;
     }
