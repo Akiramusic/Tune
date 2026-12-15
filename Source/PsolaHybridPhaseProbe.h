@@ -81,6 +81,8 @@ public:
         sumSignalsmithEnergy_ = 0.0;
         sumPsolaEnergy_ = 0.0;
         sumCrossEnergy_ = 0.0;
+        sumSignalsmithLeft_ = sumSignalsmithRight_ = 0.0;
+        sumPsolaLeft_ = sumPsolaRight_ = 0.0;
         consecutiveGoodWindows_ = 0;
         consecutiveBadWindows_ = 0;
         latest_ = {};
@@ -103,12 +105,19 @@ public:
         const float pr = activeChannels > 1 ? sanitize(psolaRight) : 0.0f;
 
         auto& slot = ring_[writePosition_];
-        sumSignalsmithEnergy_ -= slot.signalsmithLeft * slot.signalsmithLeft
-                               + slot.signalsmithRight * slot.signalsmithRight;
-        sumPsolaEnergy_ -= slot.psolaLeft * slot.psolaLeft
-                         + slot.psolaRight * slot.psolaRight;
-        sumCrossEnergy_ -= slot.signalsmithLeft * slot.psolaLeft
-                         + slot.signalsmithRight * slot.psolaRight;
+        const bool replacingValidSample = samplesInWindow_ == windowSamples_;
+        if (replacingValidSample) {
+            sumSignalsmithEnergy_ -= slot.signalsmithLeft * slot.signalsmithLeft
+                                   + slot.signalsmithRight * slot.signalsmithRight;
+            sumPsolaEnergy_ -= slot.psolaLeft * slot.psolaLeft
+                             + slot.psolaRight * slot.psolaRight;
+            sumCrossEnergy_ -= slot.signalsmithLeft * slot.psolaLeft
+                             + slot.signalsmithRight * slot.psolaRight;
+            sumSignalsmithLeft_ -= slot.signalsmithLeft;
+            sumSignalsmithRight_ -= slot.signalsmithRight;
+            sumPsolaLeft_ -= slot.psolaLeft;
+            sumPsolaRight_ -= slot.psolaRight;
+        }
 
         slot.signalsmithLeft = sl;
         slot.signalsmithRight = sr;
@@ -118,8 +127,12 @@ public:
         sumSignalsmithEnergy_ += sl * sl + sr * sr;
         sumPsolaEnergy_ += pl * pl + pr * pr;
         sumCrossEnergy_ += sl * pl + sr * pr;
+        sumSignalsmithLeft_ += sl;
+        sumSignalsmithRight_ += sr;
+        sumPsolaLeft_ += pl;
+        sumPsolaRight_ += pr;
 
-        writePosition_ = (writePosition_ + 1u) % maximumWindowSamples;
+        writePosition_ = (writePosition_ + 1u) % windowSamples_;
         if (samplesInWindow_ < windowSamples_)
             ++samplesInWindow_;
 
@@ -158,8 +171,15 @@ private:
     void evaluateWindow() noexcept {
         ++stats_.analysedWindows;
         const double divisor = static_cast<double>(windowSamples_);
-        const double signalEnergy = std::max(0.0, sumSignalsmithEnergy_);
-        const double psolaEnergy = std::max(0.0, sumPsolaEnergy_);
+        const double signalEnergy = std::max(0.0, sumSignalsmithEnergy_
+            - (sumSignalsmithLeft_ * sumSignalsmithLeft_
+               + sumSignalsmithRight_ * sumSignalsmithRight_) / divisor);
+        const double psolaEnergy = std::max(0.0, sumPsolaEnergy_
+            - (sumPsolaLeft_ * sumPsolaLeft_
+               + sumPsolaRight_ * sumPsolaRight_) / divisor);
+        const double crossEnergy = sumCrossEnergy_
+            - (sumSignalsmithLeft_ * sumPsolaLeft_
+               + sumSignalsmithRight_ * sumPsolaRight_) / divisor;
         const double signalMeanSquare = signalEnergy / divisor;
         const double psolaMeanSquare = psolaEnergy / divisor;
         const double signalRms = std::sqrt(signalMeanSquare);
@@ -168,7 +188,7 @@ private:
             ? psolaRms / signalRms : 0.0;
         const double denominator = std::sqrt(signalEnergy * psolaEnergy);
         const double correlation = denominator > 1.0e-18
-            ? sumCrossEnergy_ / denominator : 0.0;
+            ? crossEnergy / denominator : 0.0;
 
         latest_.windowReady = true;
         latest_.signalsmithRms = static_cast<float>(signalRms);
@@ -222,6 +242,10 @@ private:
     double sumSignalsmithEnergy_ = 0.0;
     double sumPsolaEnergy_ = 0.0;
     double sumCrossEnergy_ = 0.0;
+    double sumSignalsmithLeft_ = 0.0;
+    double sumSignalsmithRight_ = 0.0;
+    double sumPsolaLeft_ = 0.0;
+    double sumPsolaRight_ = 0.0;
     std::uint32_t consecutiveGoodWindows_ = 0;
     std::uint32_t consecutiveBadWindows_ = 0;
     bool prepared_ = false;
