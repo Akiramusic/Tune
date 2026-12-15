@@ -194,6 +194,24 @@ int main()
     ok &= check(!resetResult.portamento,
                 "invalid pitch frames clear the previous glide history");
 
+    // Voicing protection is confidence-guided. Fully periodic frames keep
+    // full correction; weakly periodic and unvoiced frames taper the correction
+    // without using confidence as a calibrated probability.
+    ok &= check(spirit::vocalVoicingCorrectionWeight(0.0f, 50.0f, false) == 0.0f,
+                "aperiodic consonant/noise frame receives no pitch correction");
+    ok &= check(spirit::vocalVoicingCorrectionWeight(0.0f, 50.0f, true) == 1.0f,
+                "accepted voiced frame keeps full correction");
+    const float partialVoicing = spirit::vocalVoicingCorrectionWeight(0.65f, 50.0f, false);
+    ok &= check(partialVoicing > 0.45f && partialVoicing < 0.55f,
+                "borderline periodic frame gets a smooth intermediate correction weight");
+    const float lowTrackingWeight = spirit::vocalVoicingCorrectionWeight(0.58f, 0.0f, false);
+    const float relaxedTrackingWeight = spirit::vocalVoicingCorrectionWeight(0.58f, 100.0f, false);
+    ok &= check(relaxedTrackingWeight > lowTrackingWeight,
+                "relaxed tracking retains more correction on breathy periodic frames");
+    ok &= check(spirit::vocalVoicingCorrectionWeight(
+                    std::numeric_limits<float>::quiet_NaN(), 50.0f, false) == 0.0f,
+                "non-finite confidence never enables correction");
+
     // One-pole smoothing uses elapsed time, not a fixed per-block coefficient:
     // equivalent durations at different host rates must produce the same value.
     const float smoothAt44100 = spirit::smoothOnePole(0.0f, 1.0f, 4410,
