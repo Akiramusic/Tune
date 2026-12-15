@@ -20,6 +20,12 @@ int main() {
     ok &= check(scheduler.latencySamples() == 1200, "latency is retained exactly");
     ok &= check(spirit::PsolaGrainScheduler::requiredLatencySamples(1024, 256) == 1280,
                 "required latency includes analysis look-ahead and grain support");
+    ok &= check(spirit::PsolaGrainScheduler::requiredLatencySamples(1024, 256, 120) == 1400,
+                "required latency also accounts for nearest-mark future support");
+    ok &= check(!scheduler.hasSufficientLatency(1024, 256),
+                "scheduler flags latency that cannot cover all configured look-ahead");
+    ok &= check(scheduler.hasSufficientLatency(64, 64),
+                "scheduler accepts latency when analysis, grain and mark support fit");
 
     constexpr double sourcePeriod = 48000.0 / 220.0;
     constexpr std::uint64_t markCount = 300;
@@ -147,6 +153,8 @@ int main() {
                 "scheduler prepares at 192 kHz");
     ok &= check(highRateScheduler.maximumPeriodSamples() > 3000.0f,
                 "maximum period scales with host sample rate");
+    ok &= check(highRateScheduler.futureMarkSupportSamples() > 1800,
+                "nearest-mark look-ahead is calculated in host-rate samples");
     ok &= check(highRateScheduler.recommendedEventCapacity(256) >= 1,
                 "event-array capacity is derived from the sample-rate-specific minimum period");
     for (int i = 0; i < 80; ++i)
