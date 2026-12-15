@@ -48,6 +48,8 @@ struct PsolaRenderStats
     std::size_t scheduledEvents = 0;
     std::size_t eventsNotRendered = 0;
     std::size_t boundaryEventsSkipped = 0;
+    std::size_t segmentsWithSchedulerLateness = 0;
+    std::uint64_t maximumLateSynthesisMarksPerSegment = 0;
     double acceptedFrameRatio = 0.0;
     double coverageRatio = 0.0;
     double peak = 0.0;
@@ -330,6 +332,11 @@ bool renderPsolaOffline(const std::vector<float>& input, std::size_t frames,
         aggregateSchedulerStats.lateSynthesisMarks += segmentStats.lateSynthesisMarks;
         aggregateSchedulerStats.queueOverflows += segmentStats.queueOverflows;
         aggregateSchedulerStats.timelineDiscontinuities += segmentStats.timelineDiscontinuities;
+        if (segmentStats.lateSynthesisMarks > 0)
+            ++stats.segmentsWithSchedulerLateness;
+        stats.maximumLateSynthesisMarksPerSegment = std::max(
+            stats.maximumLateSynthesisMarksPerSegment,
+            segmentStats.lateSynthesisMarks);
     }
 
     std::sort(events.begin(), events.end(),
@@ -1092,6 +1099,8 @@ int main(int argc, char** argv)
               << "scheduler_duplicate_marks=" << stats.scheduler.duplicateInputMarks << '\n'
               << "scheduler_scheduled_grains=" << stats.scheduler.scheduledGrains << '\n'
               << "scheduler_late_marks=" << stats.scheduler.lateSynthesisMarks << '\n'
+              << "segments_with_scheduler_lateness=" << stats.segmentsWithSchedulerLateness << '\n'
+              << "maximum_late_synthesis_marks_per_segment=" << stats.maximumLateSynthesisMarksPerSegment << '\n'
               << "scheduler_queue_overflows=" << stats.scheduler.queueOverflows << '\n'
               << "scheduler_timeline_discontinuities=" << stats.scheduler.timelineDiscontinuities << '\n'
               << "unrendered_events=" << stats.eventsNotRendered << '\n'
