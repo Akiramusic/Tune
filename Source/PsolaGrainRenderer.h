@@ -129,10 +129,12 @@ public:
             ? event.sourcePeriodBeforeSamples : event.sourcePeriodSamples;
         const double sourcePeriodAfter = event.sourcePeriodAfterSamples > 0.0f
             ? event.sourcePeriodAfterSamples : event.sourcePeriodSamples;
-        const double leftHalfWindow = std::min(
-            sourcePeriodBefore, static_cast<double>(event.synthesisPeriodSamples));
-        const double rightHalfWindow = std::min(
-            sourcePeriodAfter, static_cast<double>(event.synthesisPeriodSamples));
+        const double synthesisPeriodBefore = event.synthesisPeriodBeforeSamples > 0.0f
+            ? event.synthesisPeriodBeforeSamples : event.synthesisPeriodSamples;
+        const double synthesisPeriodAfter = event.synthesisPeriodAfterSamples > 0.0f
+            ? event.synthesisPeriodAfterSamples : event.synthesisPeriodSamples;
+        const double leftHalfWindow = std::min(sourcePeriodBefore, synthesisPeriodBefore);
+        const double rightHalfWindow = std::min(sourcePeriodAfter, synthesisPeriodAfter);
         if (!std::isfinite(leftHalfWindow) || !std::isfinite(rightHalfWindow)
             || leftHalfWindow < 4.0 || rightHalfWindow < 4.0
             || leftHalfWindow > maximumHalfWindowSamples_
