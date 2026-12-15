@@ -79,6 +79,29 @@ public:
             }
         }
 
+        // The long window rejects a half-cycle of vibrato; the short window
+        // confirms that movement is still happening now. This releases
+        // protection quickly after the glide reaches its destination.
+        float recentTravel = 0.0f;
+        int recentMovingSegments = 0;
+        const std::size_t recentStart = count_ - recentIntervalCount;
+        const float recentFirst = notes_[(oldest + recentStart) % historySize];
+        for (std::size_t i = recentStart + 1; i < count_; ++i)
+        {
+            const auto previousIndex = (oldest + i - 1) % historySize;
+            const auto currentIndex = (oldest + i) % historySize;
+            const float magnitude = std::abs(notes_[currentIndex] - notes_[previousIndex]);
+            recentTravel += magnitude;
+            if (magnitude > minimumStepSemitones)
+                ++recentMovingSegments;
+        }
+        const float recentExcursion = std::abs(last - recentFirst);
+        const float recentMonotonicity = recentTravel > 1.0e-6f
+            ? std::clamp(recentExcursion / recentTravel, 0.0f, 1.0f) : 0.0f;
+        const float recentElapsedSeconds = static_cast<float>(recentIntervalCount) * hopSeconds;
+        const float recentSpeed = recentElapsedSeconds > 0.0f
+            ? recentExcursion / recentElapsedSeconds : 0.0f;
+
         const float elapsedSeconds = static_cast<float>(count_ - 1) * hopSeconds;
         const float excursion = std::abs(netDelta);
         const float speed = elapsedSeconds > 0.0f ? excursion / elapsedSeconds : 0.0f;
@@ -89,11 +112,16 @@ public:
         result.monotonicity = monotonicity;
         result.excursionSemitones = excursion;
 
+        const bool recentDirectionalMotion = recentMovingSegments >= minimumRecentMovingSegments
+            && recentExcursion >= minimumRecentExcursionSemitones
+            && recentMonotonicity >= minimumRecentMonotonicity
+            && recentSpeed >= minimumRecentSpeedSemitonesPerSecond;
         const bool sustainedDirectionalMotion = movingSegments >= minimumMovingSegments
             && excursion >= minimumExcursionSemitones
             && monotonicity >= minimumMonotonicity
             && speed >= minimumSpeedSemitonesPerSecond
-            && speed <= maximumSpeedSemitonesPerSecond;
+            && speed <= maximumSpeedSemitonesPerSecond
+            && recentDirectionalMotion;
 
         if (sustainedDirectionalMotion)
         {
@@ -120,10 +148,15 @@ public:
 
 private:
     static constexpr std::size_t minimumFrames = 14;
+    static constexpr std::size_t recentIntervalCount = 4;
     static constexpr int minimumMovingSegments = 7;
+    static constexpr int minimumRecentMovingSegments = 3;
     static constexpr float minimumStepSemitones = 0.025f;
     static constexpr float minimumExcursionSemitones = 0.60f;
     static constexpr float minimumMonotonicity = 0.80f;
+    static constexpr float minimumRecentExcursionSemitones = 0.12f;
+    static constexpr float minimumRecentMonotonicity = 0.70f;
+    static constexpr float minimumRecentSpeedSemitonesPerSecond = 0.75f;
     static constexpr float minimumSpeedSemitonesPerSecond = 1.5f;
     static constexpr float maximumSpeedSemitonesPerSecond = 36.0f;
     static constexpr float protectionFullSpeedRange = 10.5f;
