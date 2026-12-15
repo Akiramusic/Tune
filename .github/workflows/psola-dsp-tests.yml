@@ -21,6 +21,23 @@ jobs:
       - name: Verify Clang toolchain
         run: clang++ --version
 
+      - name: Fetch pinned Signalsmith dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dependencies
+          git clone --filter=blob:none --no-checkout \
+            https://github.com/Signalsmith-Audio/signalsmith-stretch.git \
+            dependencies/signalsmith-stretch
+          git -C dependencies/signalsmith-stretch fetch --depth=1 origin \
+            88061fd4eda56a2353c5d65c74aa3f4ccf76f9da
+          git -C dependencies/signalsmith-stretch checkout --detach FETCH_HEAD
+          git clone --depth=1 --branch 0.6.6 \
+            https://github.com/Signalsmith-Audio/linear.git \
+            dependencies/signalsmith-linear
+          test -f dependencies/signalsmith-stretch/signalsmith-stretch.h
+          test -f dependencies/signalsmith-linear/include/signalsmith-linear/stft.h
+
       - name: Build isolated DSP tests with sanitizers
         shell: bash
         run: |
@@ -37,18 +54,25 @@ jobs:
             Tests/PsolaHybridPhaseProbeTests.cpp
             Tests/PsolaShadowEngineTests.cpp
             Tests/PitchEngineTests.cpp
+            Tests/PitchShiftQualityTests.cpp
           )
 
           for source in "${sources[@]}"; do
             name="$(basename "${source%.cpp}")"
             extra_sources=()
+            extra_flags=()
             if [[ "${source}" == "Tests/PitchEngineTests.cpp" ]]; then
               extra_sources+=(Source/PitchEngine.cpp)
+            elif [[ "${source}" == "Tests/PitchShiftQualityTests.cpp" ]]; then
+              extra_sources+=(Source/PitchEngine.cpp)
+              extra_flags+=(-isystem dependencies/signalsmith-stretch
+                            -isystem dependencies/signalsmith-linear/include)
             fi
             echo "::group::Compile ${name}"
             clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror \
               -fsanitize=address,undefined -fno-omit-frame-pointer \
-              "${source}" "${extra_sources[@]}" -o "build/psola-tests/${name}"
+              "${extra_flags[@]}" "${source}" "${extra_sources[@]}" \
+              -o "build/psola-tests/${name}"
             echo "::endgroup::"
           done
 
