@@ -114,6 +114,10 @@ int main() {
     ok &= check(!phaseC.accepted
                     && phaseC.rejection == spirit::PsolaMarkRejectReason::phaseDiscontinuity,
                 "a same-period frame with the wrong absolute pitch-mark phase is rejected");
+    ok &= check(phaseC.overlapCandidateCount >= 3
+                    && phaseC.overlapMatchRatio < 0.70f
+                    && phaseC.overlapPeakPhaseErrorRatio > 0.14f,
+                "phase rejection exposes overlap match and error measurements");
     const auto phaseFrameD = slideFrameWindow(phaseFrameC, 256.0f);
     const auto phaseD = phaseGate.evaluate(phaseFrameD, 220.0f, 11536.0, true);
     ok &= check(phaseD.accepted,
