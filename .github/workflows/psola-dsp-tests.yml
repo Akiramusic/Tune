@@ -66,6 +66,7 @@ jobs:
             extra_sources=()
             extra_flags=()
             if [[ "${source}" == "Tests/PitchEngineTests.cpp" \
+                  || "${source}" == "Tests/PitchShiftQualityTests.cpp" \
                   || "${source}" == "Tests/VocalCorpusEvaluationTests.cpp" \
                   || "${source}" == "tools/vocal-corpus-eval.cpp" \
                   || "${source}" == "Tests/VocalCorpusRenderTests.cpp" \
