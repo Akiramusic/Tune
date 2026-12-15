@@ -72,3 +72,21 @@ The analyzer is not connected to `RealtimeTuner` and does not change the active 
 `Source/PsolaWindow.h` adds a complementary half-Hann boundary function. The outgoing and incoming weights are bounded in [0, 1] and sum to one across the full normalized crossfade. This establishes the basic unity-gain overlap property before implementing source-grain scheduling and synthesis. The helper is not yet connected to an audio renderer.
 
 The quality harness checks the window endpoints, midpoint, the full sweep, clamped positions and non-finite input. This is a mathematical invariant, not a substitute for listening tests: real PSOLA grains can still produce phase cancellation when pitch marks are inaccurate or source cycles differ.
+
+
+## Experimental PSOLA grain scheduler
+
+Source/PsolaGrainScheduler.h adds the next isolated layer. It accepts strictly ordered, absolute **host-sample-domain** input marks and emits grain-centre events with separate source and synthesis positions. A future adapter must convert the analyzer's frame-relative analysis-rate marks into absolute host-sample coordinates before feeding this scheduler.
+
+The scheduler currently provides:
+
+- A fixed 512-mark ring buffer with no dynamic allocation, lock or audio dependency. It rejects invalid/out-of-order marks and filters duplicate marks even when they reappear inside overlapping analysis frames.
+- Nearest-cycle source selection against the source-time corresponding to each output mark. Selection is monotonic, permits reusing a source cycle for upward shifts, and permits skipping source cycles for downward shifts.
+- A continuous absolute synthesis-mark clock across adjacent host blocks. Output events are restricted to the requested block, and non-contiguous callback timelines are detected and re-anchored. A host seek should also reset the upstream pitch-mark tracker before new marks are submitted.
+- A fixed output-sample latency: outputMarkSample is the delayed synthesis timeline, while source lookup uses outputMarkSample minus latencySamples. The nearest source-cycle choice introduces at most approximately half an input period of phase snapping around that declared delay.
+- A future-mark support check before scheduling, a bounded 15% per-grain synthesis-period slew, local input-period measurement around the selected mark, and counters for invalid marks, duplicates, late marks, overflow and timeline jumps.
+- A latency helper that adds analysis look-ahead and the maximum grain half-window. Both values must be expressed in host-rate samples; the final value must be used by the future renderer and reported to the DAW.
+
+SpiritTune_PsolaSchedulerTests covers upward and downward pitch ratios, overlapping-frame duplicate marks, monotonic source selection, exact block containment, continuous output phase over 80 blocks, period slew, reset/seek handling, latency alignment and bounded queue overflow. The standalone test was compiled with Clang 17 using -Wall -Wextra -Wpedantic -Werror and passed with AddressSanitizer and UndefinedBehaviorSanitizer enabled.
+
+This is still a **scheduler**, not a PSOLA audio renderer: it does not read grains, window them, perform overlap-add, or report latency through RealtimeTuner/JUCE. Signalsmith remains the only active shifter. The next stage is a preallocated grain-history/output ring and a renderer with exact delay-line alignment, then comparative listening and real-vocal regression.
