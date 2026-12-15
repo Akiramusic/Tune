@@ -2,6 +2,7 @@
 #include "../Source/PitchMarkAnalyzer.h"
 #include "../Source/PsolaWindow.h"
 #include "../Source/SignalsmithConfiguration.h"
+#include "../Source/HarmonicSpectralEnvelopeMetrics.h"
 #include "signalsmith-stretch.h"
 
 #include <algorithm>
@@ -464,16 +465,43 @@ int main()
         plainRatio / std::max(referenceRatio, 1.0e-20) - 1.0);
     const double compensatedRelativeRatioError = std::abs(
         compensatedRatio / std::max(referenceRatio, 1.0e-20) - 1.0);
+
+    // Compare the complete smoothed harmonic envelope, not just a ratio of
+    // two broad bands. The reference uses the same vowel at the output F0.
+    std::vector<double> referenceEnvelope;
+    std::vector<double> plainEnvelope;
+    std::vector<double> compensatedEnvelope;
+    const bool referenceEnvelopeValid = spirit::measureHarmonicLogEnvelope(
+        vowelReference, formantRate, metricStart, metricLength, expectedFrequency,
+        250.0, 4500.0, 100.0, 180.0, referenceEnvelope);
+    const bool plainEnvelopeValid = spirit::measureHarmonicLogEnvelope(
+        vowelPlain.samples, formantRate, metricStart, metricLength, expectedFrequency,
+        250.0, 4500.0, 100.0, 180.0, plainEnvelope);
+    const bool compensatedEnvelopeValid = spirit::measureHarmonicLogEnvelope(
+        vowelCompensated.samples, formantRate, metricStart, metricLength,
+        expectedFrequency, 250.0, 4500.0, 100.0, 180.0, compensatedEnvelope);
+    const double plainEnvelopeRmseDb = spirit::harmonicLogEnvelopeRmseDb(
+        referenceEnvelope, plainEnvelope);
+    const double compensatedEnvelopeRmseDb = spirit::harmonicLogEnvelopeRmseDb(
+        referenceEnvelope, compensatedEnvelope);
+
     std::cout << "formants inputF1F2=" << inputRatio
               << " referenceOutputF1F2=" << referenceRatio
               << " uncompensatedF1F2=" << plainRatio
               << " compensatedF1F2=" << compensatedRatio
               << " uncompensatedRelativeRatioError=" << plainRelativeRatioError
               << " compensatedRelativeRatioError=" << compensatedRelativeRatioError
+              << " plainEnvelopeRmseDb=" << plainEnvelopeRmseDb
+              << " compensatedEnvelopeRmseDb=" << compensatedEnvelopeRmseDb
               << " plainPitchHz=" << plainPitch.frequencyHz
               << " compensatedPitchHz=" << compensatedPitch.frequencyHz << '\n';
     ok &= check(plainPitch.voiced && compensatedPitch.voiced,
                 "Synthetic vowel remains voiced through both formant settings");
+    ok &= check(referenceEnvelopeValid && plainEnvelopeValid
+                    && compensatedEnvelopeValid
+                    && std::isfinite(plainEnvelopeRmseDb)
+                    && std::isfinite(compensatedEnvelopeRmseDb),
+                "Multi-band harmonic spectral-envelope comparison is finite");
 
     if (!ok)
         return 1;
