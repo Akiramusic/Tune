@@ -103,7 +103,6 @@ public:
         expectedSlopePolarity_ = 0;
         previousFrameMarkCount_ = 0;
         hasPreviousFrameMarks_ = false;
-        previousFrameStartHostSample_ = previousFrameEndHostSample_ = 0.0;
         stats_ = {};
     }
 
@@ -477,7 +476,6 @@ private:
     double previousFrameEndHostSample_ = 0.0;
     bool prepared_ = false;
     bool hasPreviousFrameTimestamp_ = false;
-    double previousFrameEndHostSample_ = 0.0;
     double lastTimelineFrameEndHostSample_ = 0.0;
     int expectedSlopePolarity_ = 0;
     PsolaMarkQualityStats stats_ {};
