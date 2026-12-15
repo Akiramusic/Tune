@@ -135,6 +135,36 @@ int main() {
     ok &= check(!alignedProbe.isLocked(),
                 "phase permission is revoked when the aligned PSOLA phase drifts away");
 
+    // Default production gate is deliberately more conservative than the
+    // explicit permissive thresholds used by the basic probe fixtures above.
+    spirit::PsolaHybridPhaseProbe conservativeProbe;
+    ok &= check(conservativeProbe.prepare(sampleRate),
+                "prepares the conservative default phase gate");
+    for (std::uint32_t i = 0; i < 1800; ++i) {
+        const double phase = 2.0 * pi * frequency
+            * static_cast<double>(i) / sampleRate;
+        const float signal = static_cast<float>(0.5 * std::sin(phase));
+        const float thirtyDegreesOutOfPhase = static_cast<float>(
+            0.5 * std::sin(phase + pi / 6.0));
+        conservativeProbe.pushSample(
+            signal, 0.0f, thirtyDegreesOutOfPhase, 0.0f, 1);
+    }
+    ok &= check(!conservativeProbe.isLocked()
+                    && conservativeProbe.latest().normalizedCorrelation < 0.90f,
+                "default phase gate rejects a 30-degree mismatch that could cause a crossfade dip");
+
+    conservativeProbe.reset();
+    for (std::uint32_t i = 0; i < 1800; ++i) {
+        const double phase = 2.0 * pi * frequency
+            * static_cast<double>(i) / sampleRate;
+        const float signal = static_cast<float>(0.5 * std::sin(phase));
+        conservativeProbe.pushSample(signal, 0.0f, signal * 1.20f, 0.0f, 1);
+    }
+    ok &= check(!conservativeProbe.isLocked()
+                    && !conservativeProbe.latest().levelCompatible
+                    && conservativeProbe.latest().rmsLevelRatio > 1.10f,
+                "default phase gate rejects a 20-percent branch-level mismatch");
+
     if (!ok)
         return 1;
     std::cout << "SPIRIT TUNE hybrid phase probe tests passed\n";
