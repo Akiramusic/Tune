@@ -94,22 +94,29 @@ public:
     // recommendedEventCapacity() to size the caller's fixed output array.
     std::size_t scheduleBlock(std::uint64_t blockStart, std::size_t blockSamples,
                               float targetPeriod, PsolaGrainEvent* events,
-                              std::size_t capacity) noexcept {
+                              std::size_t capacity,
+                              std::uint32_t outputLookAheadSamples = 0) noexcept {
         if (!prepared_ || !events || capacity == 0 || blockSamples == 0
             || !std::isfinite(targetPeriod) || targetPeriod < minimumPeriodSamples_
             || targetPeriod > maximumPeriodSamples_
             || blockSamples > static_cast<std::size_t>(
-                std::numeric_limits<std::uint64_t>::max() - blockStart))
+                std::numeric_limits<std::uint64_t>::max() - blockStart)
+            || static_cast<std::uint64_t>(outputLookAheadSamples)
+                > std::numeric_limits<std::uint64_t>::max() - blockStart
+                    - static_cast<std::uint64_t>(blockSamples))
             return 0;
-        const auto blockEnd = blockStart + static_cast<std::uint64_t>(blockSamples);
+        const auto eventBlockStart = blockStart
+            + static_cast<std::uint64_t>(outputLookAheadSamples);
+        const auto eventBlockEnd = eventBlockStart + static_cast<std::uint64_t>(blockSamples);
+        const auto expectedBlockEnd = blockStart + static_cast<std::uint64_t>(blockSamples);
         if (hasBlockClock_ && blockStart != expectedBlockStart_) {
             ++stats_.timelineDiscontinuities;
-            nextOutput_ = static_cast<double>(blockStart) + latencySamples_;
+            nextOutput_ = static_cast<double>(eventBlockStart) + latencySamples_;
             anchored_ = count_ > 0;
             synthesisPeriod_ = 0.0f;
             lastSelected_ = invalidPosition;
         }
-        expectedBlockStart_ = blockEnd;
+        expectedBlockStart_ = expectedBlockEnd;
         hasBlockClock_ = true;
         if (!anchored_ || count_ < 2)
             return 0;
@@ -118,18 +125,18 @@ public:
 
         prune(static_cast<double>(blockStart) - latencySamples_);
         std::size_t late = 0;
-        while (nextOutput_ < static_cast<double>(blockStart) && late < 4096) {
+        while (nextOutput_ < static_cast<double>(eventBlockStart) && late < 4096) {
             nextOutput_ += synthesisPeriod_;
             ++stats_.lateSynthesisMarks;
             ++late;
         }
-        if (nextOutput_ < static_cast<double>(blockStart)) {
-            nextOutput_ = static_cast<double>(blockStart) + latencySamples_;
+        if (nextOutput_ < static_cast<double>(eventBlockStart)) {
+            nextOutput_ = static_cast<double>(eventBlockStart) + latencySamples_;
             lastSelected_ = invalidPosition;
         }
 
         std::size_t written = 0;
-        while (written < capacity && nextOutput_ < static_cast<double>(blockEnd)) {
+        while (written < capacity && nextOutput_ < static_cast<double>(eventBlockEnd)) {
             const double sourceTime = nextOutput_ - latencySamples_;
             const double lookAhead = std::max(2.0, static_cast<double>(inputPeriod_) * 0.55);
             if (at(count_ - 1) < sourceTime + lookAhead)
@@ -182,7 +189,8 @@ public:
                                                 std::uint32_t grainHalfWindow,
                                                 std::uint32_t futureMarkSupport = 0) noexcept {
         const auto total = static_cast<std::uint64_t>(analysisLookAhead)
-                         + grainHalfWindow + futureMarkSupport;
+                         + 2u * static_cast<std::uint64_t>(grainHalfWindow)
+                         + futureMarkSupport;
         return static_cast<std::uint32_t>(std::min<std::uint64_t>(
             total, std::numeric_limits<std::uint32_t>::max()));
     }
