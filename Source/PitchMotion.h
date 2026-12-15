@@ -115,7 +115,8 @@ public:
         const bool recentDirectionalMotion = recentMovingSegments >= minimumRecentMovingSegments
             && recentExcursion >= minimumRecentExcursionSemitones
             && recentMonotonicity >= minimumRecentMonotonicity
-            && recentSpeed >= minimumRecentSpeedSemitonesPerSecond;
+            && recentSpeed >= minimumRecentSpeedSemitonesPerSecond
+            && recentSpeed <= maximumSpeedSemitonesPerSecond;
         const bool sustainedDirectionalMotion = movingSegments >= minimumMovingSegments
             && excursion >= minimumExcursionSemitones
             && monotonicity >= minimumMonotonicity
@@ -147,6 +148,8 @@ public:
     }
 
 private:
+    // At a 256-sample hop near 24 kHz this spans about 139 ms, enough to
+    // observe most of a vocal-vibrato half-cycle before claiming a glide.
     static constexpr std::size_t minimumFrames = 14;
     static constexpr std::size_t recentIntervalCount = 4;
     static constexpr int minimumMovingSegments = 7;
