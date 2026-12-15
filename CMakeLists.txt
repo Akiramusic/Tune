@@ -135,6 +135,12 @@ if(BUILD_TESTING)
     )
     target_compile_features(SpiritTune_PsolaVocalDiagnostic PRIVATE cxx_std_17)
 
+    add_executable(SpiritTune_PsolaVocalRenderer
+        tools/vocal-psola-render.cpp
+        Source/PitchEngine.cpp
+    )
+    target_compile_features(SpiritTune_PsolaVocalRenderer PRIVATE cxx_std_17)
+
     add_executable(SpiritTune_VocalCorpusRenderer
         tools/vocal-corpus-render.cpp
         Source/PitchEngine.cpp
