@@ -1,4 +1,5 @@
 #include "../Source/PitchEngine.h"
+#include "../Source/PitchMarkAnalyzer.h"
 #include "signalsmith-stretch.h"
 
 #include <algorithm>
@@ -183,6 +184,68 @@ bool check(bool condition, const char* message)
 int main()
 {
     bool ok = true;
+    // PSOLA foundation: pitch marks should retain a consistent phase across
+    // a clean tone, a harmonic-rich voice, and a moderate portamento.
+    constexpr double markRate = 24000.0;
+    const auto markTone = makeSine(markRate, 220.0f);
+    const auto sineMarks = spirit::PitchMarkAnalyzer::analyse(
+        markTone.data(), 1024, markRate, 220.0f);
+    ok &= check(sineMarks.valid && sineMarks.count >= 5,
+                "pitch-mark tracker finds multiple cycles in a clean voiced frame");
+    ok &= check(std::abs(sineMarks.averagePeriodSamples - markRate / 220.0) < 1.0,
+                "fractional pitch marks recover the expected clean-tone period");
+
+    std::array<float, 1024> harmonicVoice {};
+    for (std::size_t i = 0; i < harmonicVoice.size(); ++i)
+    {
+        const double time = static_cast<double>(i) / markRate;
+        harmonicVoice[i] = static_cast<float>(
+            0.035 * std::sin(2.0 * pi * 110.0 * time)
+          + 0.50 * std::sin(2.0 * pi * 220.0 * time)
+          + 0.26 * std::sin(2.0 * pi * 330.0 * time)
+          + 0.18 * std::sin(2.0 * pi * 440.0 * time)
+          + 0.08 * std::sin(2.0 * pi * 550.0 * time));
+    }
+    const auto harmonicMarks = spirit::PitchMarkAnalyzer::analyse(
+        harmonicVoice.data(), harmonicVoice.size(), markRate, 110.0f);
+    ok &= check(harmonicMarks.valid
+                    && std::abs(harmonicMarks.averagePeriodSamples - markRate / 110.0) < 2.0,
+                "pitch marks follow the fundamental in a harmonic-rich low voice");
+
+    std::array<float, 1024> glideVoice {};
+    double glidePhase = 0.0;
+    for (std::size_t i = 0; i < glideVoice.size(); ++i)
+    {
+        const double progress = static_cast<double>(i) / static_cast<double>(glideVoice.size());
+        const double frequency = 220.0 + 20.0 * progress;
+        glidePhase += 2.0 * pi * frequency / markRate;
+        glideVoice[i] = static_cast<float>(0.45 * std::sin(glidePhase)
+                                         + 0.14 * std::sin(2.0 * glidePhase));
+    }
+    const auto glideMarks = spirit::PitchMarkAnalyzer::analyse(
+        glideVoice.data(), glideVoice.size(), markRate, 230.0f);
+    ok &= check(glideMarks.valid && glideMarks.count >= 4,
+                "pitch marks remain trackable during a moderate vocal portamento");
+
+    std::array<float, 1024> markNoise {};
+    std::uint32_t markNoiseState = 0x51f15e5du;
+    for (auto& sample : markNoise)
+    {
+        markNoiseState = 1664525u * markNoiseState + 1013904223u;
+        sample = 0.4f * (2.0f * static_cast<float>(
+            static_cast<double>(markNoiseState) / 4294967296.0) - 1.0f);
+    }
+    const auto noiseMarks = spirit::PitchMarkAnalyzer::analyse(
+        markNoise.data(), markNoise.size(), markRate, 220.0f);
+    ok &= check(!noiseMarks.valid,
+                "aperiodic noise is rejected by pitch-mark correlation");
+
+    markNoise[17] = std::numeric_limits<float>::quiet_NaN();
+    const auto invalidMarks = spirit::PitchMarkAnalyzer::analyse(
+        markNoise.data(), markNoise.size(), markRate, 220.0f);
+    ok &= check(!invalidMarks.valid,
+                "non-finite input is rejected by pitch-mark analysis");
+
     constexpr std::array<double, 4> sampleRates { 44100.0, 48000.0, 96000.0, 192000.0 };
     constexpr float inputFrequency = 220.0f;
     constexpr float shiftSemitones = 5.0f;
