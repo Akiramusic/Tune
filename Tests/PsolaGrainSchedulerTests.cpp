@@ -1,4 +1,4 @@
-#include "PsolaGrainScheduler.h"
+#include "../Source/PsolaGrainScheduler.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
