@@ -159,6 +159,9 @@ public:
         if (expectedSlopePolarity_ != 0
             && analysis.slopePolarity != 0
             && analysis.slopePolarity != expectedSlopePolarity_) {
+            // Reject this frame, move the expected phase to the newly observed
+            // polarity, and let the caller flush the old pending grain stream.
+            expectedSlopePolarity_ = analysis.slopePolarity;
             result.rejection = PsolaMarkRejectReason::polarityChange;
             ++stats_.polarityChanges;
             return result;
