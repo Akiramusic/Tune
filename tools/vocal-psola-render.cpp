@@ -665,6 +665,63 @@ double estimatePeriodByAutocorrelation(const std::vector<float>& signal,
     return bestPeriod;
 }
 
+std::vector<float> makeSyntheticVowel(std::size_t frames, double sampleRate,
+                                             float fundamentalHz)
+{
+    std::vector<float> result(frames, 0.0f);
+    for (std::size_t i = 0; i < frames; ++i) {
+        const double time = static_cast<double>(i) / sampleRate;
+        double sample = 0.0;
+        for (int harmonic = 1; harmonic <= 80; ++harmonic) {
+            const double frequency = static_cast<double>(fundamentalHz) * harmonic;
+            if (frequency >= sampleRate * 0.45)
+                break;
+            const auto gaussian = [](double f, double centre, double width) {
+                const double distance = (f - centre) / width;
+                return std::exp(-0.5 * distance * distance);
+            };
+            const double envelope = 0.012
+                + 0.75 * gaussian(frequency, 720.0, 145.0)
+                + 0.56 * gaussian(frequency, 1280.0, 210.0)
+                + 0.30 * gaussian(frequency, 2750.0, 430.0);
+            sample += envelope * std::sin(
+                2.0 * 3.14159265358979323846 * frequency * time + 0.17 * harmonic);
+        }
+        result[i] = static_cast<float>(0.12 * sample);
+    }
+    return result;
+}
+
+double harmonicBandEnergy(const std::vector<float>& audio, double sampleRate,
+                          std::size_t start, std::size_t count, double fundamentalHz,
+                          double lowerHz, double upperHz)
+{
+    if (start >= audio.size() || count == 0 || count > audio.size() - start
+        || !std::isfinite(fundamentalHz) || fundamentalHz <= 0.0)
+        return 0.0;
+
+    double energy = 0.0;
+    const int firstHarmonic = std::max(
+        1, static_cast<int>(std::ceil(lowerHz / fundamentalHz)));
+    const int lastHarmonic = static_cast<int>(std::floor(upperHz / fundamentalHz));
+    for (int harmonic = firstHarmonic; harmonic <= lastHarmonic; ++harmonic) {
+        const double frequency = fundamentalHz * harmonic;
+        double real = 0.0;
+        double imaginary = 0.0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const double phase = 2.0 * 3.14159265358979323846
+                * frequency * static_cast<double>(i) / sampleRate;
+            const double value = audio[start + i];
+            real += value * std::cos(phase);
+            imaginary -= value * std::sin(phase);
+        }
+        const double amplitude = 2.0 * std::hypot(real, imaginary)
+            / static_cast<double>(count);
+        energy += amplitude * amplitude;
+    }
+    return energy;
+}
+
 bool runSelfTest(std::string& error)
 {
     constexpr double sampleRate = 44100.0;
@@ -868,6 +925,65 @@ bool runSelfTest(std::string& error)
     }
     const double dynamicUnityNrmse = dynamicUnityReferenceEnergy > 1.0e-12
         ? std::sqrt(dynamicUnityErrorEnergy / dynamicUnityReferenceEnergy) : 1.0e9;
+
+    // Compare PSOLA's formant-band balance against a synthetic reference
+    // with the same vowel envelope at the requested output F0. This is a
+    // diagnostic, not yet a pass/fail quality threshold.
+    constexpr double formantRate = 48000.0;
+    constexpr float formantF0 = 220.0f;
+    constexpr float formantShiftSemitones = 5.0f;
+    const float shiftedFormantF0 = formantF0
+        * std::pow(2.0f, formantShiftSemitones / 12.0f);
+    const auto formantInput = makeSyntheticVowel(frames, formantRate, formantF0);
+    MarkSegment formantSegment;
+    constexpr double formantPeriod = formantRate / formantF0;
+    for (double mark = 12.0;
+         mark < static_cast<double>(frames) - formantPeriod; mark += formantPeriod) {
+        formantSegment.marks.push_back(mark);
+        formantSegment.correctionSemitones.push_back(formantShiftSemitones);
+    }
+
+    std::vector<float> formantPsolaOutput;
+    PsolaRenderStats formantPsolaStats;
+    if (!renderPsolaOffline(formantInput, frames, 1, formantRate,
+                            { formantSegment }, formantShiftSemitones, false,
+                            formantPsolaOutput, formantPsolaStats, error))
+        return false;
+    const auto formantReference = makeSyntheticVowel(
+        frames, formantRate, shiftedFormantF0);
+    const std::size_t formantMetricStart =
+        static_cast<std::size_t>(formantRate * 0.45);
+    constexpr std::size_t formantMetricLength = 8192;
+    const double formantInputF1 = harmonicBandEnergy(
+        formantInput, formantRate, formantMetricStart, formantMetricLength,
+        formantF0, 550.0, 900.0);
+    const double formantInputF2 = harmonicBandEnergy(
+        formantInput, formantRate, formantMetricStart, formantMetricLength,
+        formantF0, 1000.0, 1550.0);
+    const double formantReferenceF1 = harmonicBandEnergy(
+        formantReference, formantRate, formantMetricStart, formantMetricLength,
+        shiftedFormantF0, 550.0, 900.0);
+    const double formantReferenceF2 = harmonicBandEnergy(
+        formantReference, formantRate, formantMetricStart, formantMetricLength,
+        shiftedFormantF0, 1000.0, 1550.0);
+    const double formantPsolaF1 = harmonicBandEnergy(
+        formantPsolaOutput, formantRate, formantMetricStart, formantMetricLength,
+        shiftedFormantF0, 550.0, 900.0);
+    const double formantPsolaF2 = harmonicBandEnergy(
+        formantPsolaOutput, formantRate, formantMetricStart, formantMetricLength,
+        shiftedFormantF0, 1000.0, 1550.0);
+    const double formantInputRatio = formantInputF1 / std::max(formantInputF2, 1.0e-20);
+    const double formantReferenceRatio =
+        formantReferenceF1 / std::max(formantReferenceF2, 1.0e-20);
+    const double formantPsolaRatio =
+        formantPsolaF1 / std::max(formantPsolaF2, 1.0e-20);
+    const double formantRatioError = std::abs(
+        formantPsolaRatio / std::max(formantReferenceRatio, 1.0e-20) - 1.0);
+    std::cout << std::fixed << std::setprecision(6)
+              << "PSOLA formant probe input_F1_F2=" << formantInputRatio
+              << " reference_output_F1_F2=" << formantReferenceRatio
+              << " psola_output_F1_F2=" << formantPsolaRatio
+              << " relative_ratio_error=" << formantRatioError << '\\n';
 
     std::vector<float> dynamicOutput;
     PsolaRenderStats dynamicStats;
