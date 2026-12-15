@@ -123,14 +123,8 @@ public:
         stats_.processedSamples = 0;
         stats_.nonFiniteInputs = 0;
         ++stats_.resets;
-        // Generation tags make reset constant time without clearing the large
-        // delay memory from an audio callback.
-        ++generation_;
-        if (generation_ == 0) {
-            generation_ = 1;
-            for (auto& slot : ring_)
-                slot.generation = 0;
-        }
+        // The warm-up counter prevents reads until the requested delay has
+        // been populated by this timeline. No ring clear is needed on reset.
     }
 
     bool processSample(float signalsmithLeft, float signalsmithRight,
@@ -145,7 +139,6 @@ public:
         slot.signalsmithRight = channelCount_ > 1 ? sanitize(signalsmithRight) : 0.0f;
         slot.psolaLeft = sanitize(psolaLeft);
         slot.psolaRight = channelCount_ > 1 ? sanitize(psolaRight) : 0.0f;
-        slot.generation = generation_;
 
         const bool signalsmithReady =
             samplesSinceReset_ >= plan_.signalsmithCompensationSamples;
@@ -179,7 +172,6 @@ private:
         float signalsmithRight = 0.0f;
         float psolaLeft = 0.0f;
         float psolaRight = 0.0f;
-        std::uint32_t generation = 0;
     };
 
     float sanitize(float value) noexcept {
@@ -202,8 +194,7 @@ private:
             const std::uint32_t index = static_cast<std::uint32_t>(
                 (static_cast<std::uint64_t>(writePosition_) + ringCapacity - delay)
                 % ringCapacity);
-            const auto& candidate = ring_[index];
-            return candidate.generation == generation_ ? &candidate : nullptr;
+            return &ring_[index];
         };
 
         const DelaySlot* signalsmith =
@@ -224,7 +215,6 @@ private:
     int channelCount_ = 1;
     bool prepared_ = false;
     std::uint32_t writePosition_ = 0;
-    std::uint32_t generation_ = 0;
     std::uint32_t samplesSinceReset_ = 0;
     std::array<DelaySlot, ringCapacity> ring_ {};
     PsolaHybridLatencyStats stats_ {};
