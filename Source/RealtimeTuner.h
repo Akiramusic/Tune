@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "PitchEngine.h"
 #include "PitchMotion.h"
+#include "VocalTransientGuard.h"
 #include "signalsmith-stretch.h"
 
 #include <array>
@@ -120,6 +121,8 @@ private:
     float portamentoProtectionTarget = 0.0f;
     float smoothedPortamentoProtection = 0.0f;
     PitchMotionTracker pitchMotionTracker;
+    VocalTransientGuard transientGuard;
+    float smoothedTransientProtection = 0.0f;
     float activeTargetNote = -1.0f;
     float pitchCentreMidi = -1.0f;
     // Previous accepted raw F0, used only to disambiguate near-equal octave candidates.
