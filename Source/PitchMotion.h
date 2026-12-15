@@ -45,8 +45,6 @@ public:
         const float first = notes_[oldest];
         const float last = notes_[(writePosition_ + historySize - 1) % historySize];
         const float netDelta = last - first;
-        const float direction = netDelta >= 0.0f ? 1.0f : -1.0f;
-
         float totalTravel = 0.0f;
         int movingSegments = 0;
         for (std::size_t i = 1; i < count_; ++i)
