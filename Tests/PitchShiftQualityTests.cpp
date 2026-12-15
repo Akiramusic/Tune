@@ -150,6 +150,66 @@ double zeroCrossingFrequency(const std::vector<float>& audio, double sampleRate,
         / (lastCrossing - firstCrossing);
 }
 
+double estimateFundamentalByAutocorrelation(
+    const std::vector<float>& audio, double sampleRate,
+    std::size_t start, std::size_t count,
+    double minimumHz, double maximumHz)
+{
+    if (start >= audio.size() || count < 512 || count > audio.size() - start
+        || !std::isfinite(sampleRate) || sampleRate <= 0.0
+        || !std::isfinite(minimumHz) || !std::isfinite(maximumHz)
+        || minimumHz <= 0.0 || maximumHz <= minimumHz
+        || maximumHz >= sampleRate * 0.5)
+        return 0.0;
+
+    double mean = 0.0;
+    for (std::size_t i = 0; i < count; ++i)
+        mean += audio[start + i];
+    mean /= static_cast<double>(count);
+
+    const int minimumLag = std::max(2, static_cast<int>(std::floor(sampleRate / maximumHz)));
+    const int maximumLag = std::min(static_cast<int>(count / 2u),
+        static_cast<int>(std::ceil(sampleRate / minimumHz)));
+    if (maximumLag <= minimumLag + 2)
+        return 0.0;
+
+    std::vector<double> correlations(
+        static_cast<std::size_t>(maximumLag - minimumLag + 1),
+        -std::numeric_limits<double>::infinity());
+    int bestLag = -1;
+    double bestScore = -std::numeric_limits<double>::infinity();
+    for (int lag = minimumLag; lag <= maximumLag; ++lag)
+    {
+        double cross = 0.0, energyA = 0.0, energyB = 0.0;
+        for (std::size_t i = 0; i + static_cast<std::size_t>(lag) < count; i += 2u)
+        {
+            const double a = static_cast<double>(audio[start + i]) - mean;
+            const double b = static_cast<double>(
+                audio[start + i + static_cast<std::size_t>(lag)]) - mean;
+            cross += a * b;
+            energyA += a * a;
+            energyB += b * b;
+        }
+        const double denominator = std::sqrt(energyA * energyB);
+        if (denominator <= 1.0e-18)
+            continue;
+        const double score = cross / denominator;
+        correlations[static_cast<std::size_t>(lag - minimumLag)] = score;
+        if (score > bestScore) { bestScore = score; bestLag = lag; }
+    }
+    if (bestLag <= minimumLag || bestLag >= maximumLag || !std::isfinite(bestScore))
+        return 0.0;
+
+    const double left = correlations[static_cast<std::size_t>(bestLag - 1 - minimumLag)];
+    const double centre = correlations[static_cast<std::size_t>(bestLag - minimumLag)];
+    const double right = correlations[static_cast<std::size_t>(bestLag + 1 - minimumLag)];
+    const double curvature = left - 2.0 * centre + right;
+    const double offset = std::abs(curvature) > 1.0e-12
+        ? std::clamp(0.5 * (left - right) / curvature, -0.5, 0.5) : 0.0;
+    const double refinedLag = static_cast<double>(bestLag) + offset;
+    return refinedLag > 0.0 ? sampleRate / refinedLag : 0.0;
+}
+
 double harmonicBandEnergy(const std::vector<float>& audio, double sampleRate,
                           std::size_t start, std::size_t count, double fundamentalHz,
                           double lowerHz, double upperHz)
@@ -482,6 +542,23 @@ int main()
         vowelCompensated.samples, formantRate, metricStart, metricLength,
         compensatedPitch.frequencyHz, 250.0, 4500.0, 100.0, 180.0,
         compensatedEnvelope);
+    const double plainRefinedF0 = estimateFundamentalByAutocorrelation(
+        vowelPlain.samples, formantRate, metricStart, metricLength, 280.0, 310.0);
+    const double compensatedRefinedF0 = estimateFundamentalByAutocorrelation(
+        vowelCompensated.samples, formantRate, metricStart, metricLength, 280.0, 310.0);
+    std::vector<double> plainRefinedEnvelope;
+    std::vector<double> compensatedRefinedEnvelope;
+    const bool plainRefinedEnvelopeValid = spirit::measureHarmonicLogEnvelope(
+        vowelPlain.samples, formantRate, metricStart, metricLength, plainRefinedF0,
+        250.0, 4500.0, 100.0, 180.0, plainRefinedEnvelope);
+    const bool compensatedRefinedEnvelopeValid = spirit::measureHarmonicLogEnvelope(
+        vowelCompensated.samples, formantRate, metricStart, metricLength,
+        compensatedRefinedF0, 250.0, 4500.0, 100.0, 180.0,
+        compensatedRefinedEnvelope);
+    const double plainRefinedEnvelopeRmseDb = spirit::harmonicLogEnvelopeRmseDb(
+        referenceEnvelope, plainRefinedEnvelope);
+    const double compensatedRefinedEnvelopeRmseDb =
+        spirit::harmonicLogEnvelopeRmseDb(referenceEnvelope, compensatedRefinedEnvelope);
     auto gainScaledReference = vowelReference;
     for (float& sample : gainScaledReference)
         sample *= 0.37f;
@@ -507,10 +584,19 @@ int main()
               << " gainInvariantRmseDb=" << gainInvariantRmseDb
               << " plainPitchHz=" << plainPitch.frequencyHz
               << " compensatedPitchHz=" << compensatedPitch.frequencyHz << '\n';
+    std::cout << "refinedFormants plainF0=" << plainRefinedF0
+              << " compensatedF0=" << compensatedRefinedF0
+              << " plainEnvelopeRmseDb=" << plainRefinedEnvelopeRmseDb
+              << " compensatedEnvelopeRmseDb=" << compensatedRefinedEnvelopeRmseDb
+              << '\\n';
     ok &= check(plainPitch.voiced && compensatedPitch.voiced,
                 "Synthetic vowel remains voiced through both formant settings");
     ok &= check(referenceEnvelopeValid && plainEnvelopeValid
                     && compensatedEnvelopeValid
+                    && plainRefinedEnvelopeValid
+                    && compensatedRefinedEnvelopeValid
+                    && std::isfinite(plainRefinedEnvelopeRmseDb)
+                    && std::isfinite(compensatedRefinedEnvelopeRmseDb)
                     && std::isfinite(plainEnvelopeRmseDb)
                     && std::isfinite(compensatedEnvelopeRmseDb)
                     && gainScaledEnvelopeValid
