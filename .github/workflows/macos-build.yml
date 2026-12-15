@@ -9,7 +9,15 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target_arch: arm64
+          - runner: macos-15-intel
+            target_arch: x86_64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -75,7 +83,7 @@ jobs:
       - name: Upload installable macOS plugins
         uses: actions/upload-artifact@v4
         with:
-          name: spirit-tune-macos-plugins
+          name: spirit-tune-macos-plugins-${{ matrix.target_arch }}
           path: dist/*
           if-no-files-found: error
           retention-days: 14
