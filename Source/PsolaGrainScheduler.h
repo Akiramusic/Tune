@@ -191,11 +191,22 @@ private:
     static constexpr double invalidPosition = -1.0;
     static constexpr double duplicateTolerance = 0.05;
     double at(std::size_t i) const noexcept { return marks_[(head_ + i) % markCapacity]; }
+    std::size_t lowerBoundIndex(double position) const noexcept {
+        std::size_t first = 0;
+        std::size_t last = count_;
+        while (first < last) {
+            const std::size_t middle = first + (last - first) / 2;
+            if (at(middle) < position)
+                first = middle + 1;
+            else
+                last = middle;
+        }
+        return first;
+    }
     bool isQueuedDuplicate(double position) const noexcept {
-        for (std::size_t i = 0; i < count_; ++i)
-            if (std::abs(at(i) - position) <= duplicateTolerance)
-                return true;
-        return false;
+        const std::size_t next = lowerBoundIndex(position);
+        return (next < count_ && std::abs(at(next) - position) <= duplicateTolerance)
+            || (next > 0 && std::abs(at(next - 1) - position) <= duplicateTolerance);
     }
     void popFront() noexcept { if (count_) { head_ = (head_ + 1) % markCapacity; --count_; } }
     void prune(double sourceTime) noexcept {
@@ -205,27 +216,38 @@ private:
     bool nearestNonDecreasing(double sourceTime, double& selected,
                               float& localPeriod) const noexcept {
         if (!count_ || !std::isfinite(sourceTime)) return false;
-        const double lower = lastSelected_ == invalidPosition
-            ? -std::numeric_limits<double>::infinity() : lastSelected_ - duplicateTolerance;
-        double best = std::numeric_limits<double>::infinity();
+        const std::size_t minimumIndex = lastSelected_ == invalidPosition
+            ? 0 : lowerBoundIndex(lastSelected_ - duplicateTolerance);
+        std::size_t rightIndex = lowerBoundIndex(sourceTime);
+        if (rightIndex < minimumIndex)
+            rightIndex = minimumIndex;
+
+        double bestDistance = std::numeric_limits<double>::infinity();
         std::size_t bestIndex = 0;
         bool found = false;
-        for (std::size_t i = 0; i < count_; ++i) {
-            const double candidate = at(i);
-            if (candidate < lower) continue;
-            const double distance = std::abs(candidate - sourceTime);
-            if (distance < best) { best = distance; selected = candidate; bestIndex = i; found = true; }
-            else if (candidate > sourceTime && distance > best) break;
-        }
-        if (found) {
-            if (bestIndex > 0 && bestIndex + 1 < count_)
-                localPeriod = static_cast<float>(0.5 * (at(bestIndex + 1) - at(bestIndex - 1)));
-            else if (bestIndex + 1 < count_)
-                localPeriod = static_cast<float>(at(bestIndex + 1) - at(bestIndex));
-            else if (bestIndex > 0)
-                localPeriod = static_cast<float>(at(bestIndex) - at(bestIndex - 1));
-        }
-        return found;
+        const auto consider = [&](std::size_t index) noexcept {
+            if (index >= count_ || index < minimumIndex)
+                return;
+            const double distance = std::abs(at(index) - sourceTime);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestIndex = index;
+                found = true;
+            }
+        };
+        consider(rightIndex);
+        if (rightIndex > minimumIndex)
+            consider(rightIndex - 1);
+        if (!found)
+            return false;
+        selected = at(bestIndex);
+        if (bestIndex > 0 && bestIndex + 1 < count_)
+            localPeriod = static_cast<float>(0.5 * (at(bestIndex + 1) - at(bestIndex - 1)));
+        else if (bestIndex + 1 < count_)
+            localPeriod = static_cast<float>(at(bestIndex + 1) - at(bestIndex));
+        else if (bestIndex > 0)
+            localPeriod = static_cast<float>(at(bestIndex) - at(bestIndex - 1));
+        return true;
     }
 
     double sampleRate_ = 44100.0;
