@@ -47,6 +47,30 @@ int main() {
     constexpr float basePeriod = static_cast<float>(analysisRate / baseFrequency);
     constexpr std::size_t periodCount = 20;
 
+    // Exercise the quality gate with marks produced by the real analyzer,
+    // not only hand-authored period fixtures.
+    std::array<float, 2048> periodicVoice {};
+    double voicePhase = 0.0;
+    for (std::size_t i = 0; i < periodicVoice.size(); ++i) {
+        periodicVoice[i] = static_cast<float>(
+            0.55 * std::sin(voicePhase)
+            + 0.18 * std::sin(2.0 * voicePhase + 0.23)
+            + 0.07 * std::sin(3.0 * voicePhase + 0.41));
+        voicePhase += 2.0 * pi * baseFrequency / analysisRate;
+    }
+    const auto analyzedVoice = spirit::PitchMarkAnalyzer::analyse(
+        periodicVoice.data(), periodicVoice.size(), analysisRate,
+        static_cast<float>(baseFrequency));
+    spirit::PsolaMarkQualityGate analyzerGate;
+    ok &= check(analyzerGate.prepare(analysisRate, 2, 256),
+                "analyzer integration gate prepares");
+    const auto analyzedVoiceQuality = analyzerGate.evaluate(
+        analyzedVoice, static_cast<float>(baseFrequency), 10000.0, true);
+    ok &= check(analyzedVoice.valid && analyzedVoice.count >= 3,
+                "real pitch-mark analyzer returns a multi-cycle voiced frame");
+    ok &= check(analyzedVoiceQuality.accepted,
+                "quality gate accepts the analyzer's stable harmonic-rich pitch marks");
+
     spirit::PsolaMarkQualityGate gate;
     ok &= check(!gate.prepare(0.0, 2, 256),
                 "quality gate rejects an invalid analysis sample rate");
