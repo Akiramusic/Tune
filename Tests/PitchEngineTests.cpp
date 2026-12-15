@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 
@@ -32,6 +33,49 @@ int main()
     ok &= check(std::abs(a4.midiNote - 69.0f) < 0.15f, "A4 MIDI estimate");
     ok &= check(std::abs(a4.targetMidiNote - 69.0f) < 0.15f, "A4 should remain in A minor");
     ok &= check(a4.quantizedMidiNote == 69, "A4 quantized note identity");
+
+    // Deterministic noisy A3: frame-wise YIN can prefer the octave-down
+    // interpretation when the two period candidates are almost equally likely.
+    // The previous pitch may resolve only that near-tie; it must not lock real
+    // notes when the octave alternative has a clearly worse periodicity score.
+    std::array<float, spirit::PitchEngine::windowSize> noisyA3 {};
+    std::array<float, spirit::PitchEngine::windowSize> deterministicNoise {};
+    std::uint32_t noiseState = 0x12345678u;
+    for (std::size_t i = 0; i < noisyA3.size(); ++i)
+    {
+        noiseState = 1664525u * noiseState + 1013904223u;
+        const float noise = 2.0f * static_cast<float>(
+            static_cast<double>(noiseState) / 4294967296.0) - 1.0f;
+        deterministicNoise[i] = 0.38f * noise;
+        const float time = static_cast<float>(i / 24000.0);
+        noisyA3[i] = 0.5f * std::sin(2.0f * static_cast<float>(pi) * 220.0f * time)
+                   + deterministicNoise[i];
+    }
+    const auto trackedNoisyA3 = engine.analyse(
+        noisyA3.data(), noisyA3.size(), 24000.0, 0, 2, 0.0f, 50.0f,
+        90.0f, 800.0f, 57.0f);
+    ok &= check(trackedNoisyA3.voiced && std::abs(trackedNoisyA3.frequencyHz - 220.0f) < 4.0f,
+                "temporal prior resolves a near-equal octave candidate in noisy A3");
+
+    const auto noiseOnly = engine.analyse(
+        deterministicNoise.data(), deterministicNoise.size(), 24000.0, 0, 2, 0.0f, 100.0f,
+        55.0f, 450.0f);
+    ok &= check(!noiseOnly.voiced, "global-minimum fallback must still reject aperiodic noise");
+
+    std::array<float, spirit::PitchEngine::windowSize> harmonicBass {};
+    for (std::size_t i = 0; i < harmonicBass.size(); ++i)
+    {
+        const float time = static_cast<float>(i / sampleRate);
+        harmonicBass[i] = 0.04f * std::sin(2.0f * static_cast<float>(pi) * 110.0f * time)
+                        + 0.50f * std::sin(2.0f * static_cast<float>(pi) * 220.0f * time)
+                        + 0.25f * std::sin(2.0f * static_cast<float>(pi) * 330.0f * time)
+                        + 0.20f * std::sin(2.0f * static_cast<float>(pi) * 440.0f * time);
+    }
+    const auto harmonicBassResult = engine.analyse(
+        harmonicBass.data(), harmonicBass.size(), sampleRate, 9, 1, 0.0f, 50.0f,
+        55.0f, 450.0f, 57.0f);
+    ok &= check(harmonicBassResult.voiced && std::abs(harmonicBassResult.frequencyHz - 110.0f) < 2.5f,
+                "strong upper harmonics must not force a true A2 down/up octave error");
 
     ok &= check(spirit::PitchEngine::frequencyToMidi(440.0f) == 69, "440 Hz to MIDI");
     ok &= check(spirit::PitchEngine::frequencyToMidi(0.0f) == -1, "invalid frequency guard");
