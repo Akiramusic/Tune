@@ -1,4 +1,5 @@
 #include "../Source/PsolaMarkQualityGate.h"
+#include "../Source/PsolaPitchMarkTracker.h"
 
 #include <array>
 #include <cmath>
@@ -125,8 +126,62 @@ int main() {
     ok &= check(phaseGate.stats().phaseDiscontinuities == 1,
                 "phase-discontinuity diagnostics count the rejected splice");
 
-    spirit::PsolaMarkQualityGate gate;
-    ok &= check(!gate.prepare(0.0, 2, 256),
+    // The streaming tracker reuses a certified mark from the shared part of
+    // adjacent frames instead of re-seeding on a potentially different edge.
+    std::array<float, 2304> evolvingVoice {};
+    double evolvingPhase = 0.0;
+    for (std::size_t i = 0; i < evolvingVoice.size(); ++i) {
+        const double time = static_cast<double>(i) / analysisRate;
+        const double frequency = 220.0 + 2.5 * std::sin(2.0 * pi * 4.3 * time);
+        evolvingPhase += 2.0 * pi * frequency / analysisRate;
+        const double secondHarmonic = 0.17 + 0.08 * std::sin(2.0 * pi * 1.9 * time);
+        const double thirdHarmonic = 0.07 + 0.04 * std::cos(2.0 * pi * 1.3 * time);
+        evolvingVoice[i] = static_cast<float>(
+            0.55 * std::sin(evolvingPhase)
+            + secondHarmonic * std::sin(2.0 * evolvingPhase + 0.23)
+            + thirdHarmonic * std::sin(3.0 * evolvingPhase + 0.41));
+    }
+
+    spirit::PsolaPitchMarkTracker tracker;
+    spirit::PsolaMarkQualityGate trackedGate;
+    ok &= check(tracker.prepare(analysisRate, 2, 256, 2048),
+                "streaming pitch-mark tracker prepares for overlapping frames");
+    ok &= check(trackedGate.prepare(analysisRate, 2, 256, 2048),
+                "tracked-frame quality gate prepares");
+    const auto trackedA = tracker.analyse(
+        evolvingVoice.data(), 2048, 220.0f, 10000.0, true);
+    const auto trackedQualityA = trackedGate.evaluate(
+        trackedA, 220.0f, 10000.0, true);
+    ok &= check(trackedA.valid && trackedQualityA.accepted,
+                "first evolving harmonic-rich frame establishes a valid mark chain");
+    if (trackedQualityA.accepted)
+        tracker.commit(trackedA, 10000.0);
+    const auto trackedB = tracker.analyse(
+        evolvingVoice.data() + 256, 2048, 220.0f, 10512.0, true);
+    ok &= check(tracker.lastFrameUsedAnchor(),
+                "next frame is seeded from a previously accepted overlap mark");
+    bool inheritedExactMark = false;
+    for (std::size_t i = 0; i + 1 < trackedA.count; ++i) {
+        const float shifted = trackedA.positions[i] - 256.0f;
+        if (shifted >= 0.0f
+            && std::abs(trackedB.positions[0] - shifted) < 1.0e-4f)
+            inheritedExactMark = true;
+    }
+    ok &= check(inheritedExactMark,
+                "tracker preserves the exact fractional position of an overlapping mark");
+    const auto trackedQualityB = trackedGate.evaluate(
+        trackedB, 220.0f, 10512.0, true);
+    ok &= check(trackedB.valid && trackedQualityB.accepted,
+                "inherited phase keeps the next window continuous under slow pitch motion");
+    if (trackedQualityB.accepted)
+        tracker.commit(trackedB, 10512.0);
+    const auto afterTrackerSeek = tracker.analyse(
+        evolvingVoice.data() + 256, 2048, 220.0f, 12024.0, true);
+    ok &= check(afterTrackerSeek.valid && !tracker.lastFrameUsedAnchor()
+                    && tracker.stats().timelineDiscontinuities == 1,
+                "a host timeline jump clears the inherited phase and safely reacquires");
+
+    spirit::PsolaMarkQualityGate gate;    ok &= check(!gate.prepare(0.0, 2, 256),
                 "quality gate rejects an invalid analysis sample rate");
     ok &= check(gate.prepare(analysisRate, 2, 256),
                 "quality gate prepares for the decimated analysis clock");
