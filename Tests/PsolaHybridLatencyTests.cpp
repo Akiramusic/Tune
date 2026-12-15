@@ -66,6 +66,40 @@ int main() {
     ok &= check(!invalid.prepare(48000.0, 1024, 512, 384, 240, 70000),
                 "refuses compensation buffers beyond their fixed capacity");
 
+    // The mixer itself must refuse to advance a pending fade while one
+    // compensation ring is still warming up, even if the controller was
+    // already told that the renderer is ready.
+    spirit::PsolaHybridTransition warmupTransition;
+    ok &= check(warmupTransition.prepare(48000.0, 4, 2, 20.0f, 10.0f),
+                "prepares mixer warm-up guard fixture");
+    const auto warmupQuality = goodQuality();
+    for (int i = 0; i < 4; ++i)
+        warmupTransition.observe(
+            warmupQuality, true, 0.0f, true, true, true);
+    spirit::PsolaHybridAlignedMixer warmupMixer;
+    ok &= check(warmupMixer.prepare(shortPlan, 1),
+                "prepares mixer warm-up guard delay plan");
+    for (std::uint32_t sample = 0; sample <= 10u; ++sample)
+    {
+        ok &= check(warmupMixer.processSample(
+                        0.25f, 0.0f, 0.25f, 0.0f,
+                        warmupTransition, output),
+                    "processes the mixer warm-up guard sample");
+        if (sample < 10u) {
+            ok &= check(!output.bothPathsPrimed
+                            && output.weights.signalsmith == 1.0f
+                            && output.weights.psola == 0.0f
+                            && std::abs(output.left - 0.25f) < 1.0e-7f
+                            && warmupTransition.blendAmount() == 0.0f,
+                        "unprimed PSOLA history cannot attenuate or advance the crossfade");
+        } else {
+            ok &= check(output.bothPathsPrimed
+                            && output.weights.psola > 0.0f
+                            && warmupTransition.blendAmount() > 0.0f,
+                        "the crossfade starts only after both aligned paths are primed");
+        }
+    }
+
     // Two equal impulses arrive from engines with different intrinsic latency.
     // The faster branch is delayed so both impulses reach this mixer together.
     spirit::PsolaHybridLatencyPlan shortPlan;
