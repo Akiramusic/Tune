@@ -133,7 +133,8 @@ int main()
                 "gradual descending pitch movement is recognized as portamento");
 
     bool vibratoMisclassified = false;
-    for (const float vibratoRate : { 4.0f, 5.0f, 6.0f, 7.0f, 8.0f })
+    constexpr std::array<float, 5> vibratoRates { 4.0f, 5.0f, 6.0f, 7.0f, 8.0f };
+    for (const float vibratoRate : vibratoRates)
     {
         for (int phaseStep = 0; phaseStep < 12; ++phaseStep)
         {
