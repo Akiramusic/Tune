@@ -47,9 +47,9 @@ int main()
         const float noise = 2.0f * static_cast<float>(
             static_cast<double>(noiseState) / 4294967296.0) - 1.0f;
         deterministicNoise[i] = 0.38f * noise;
-        const float time = static_cast<float>(i / 24000.0);
-        noisyA3[i] = 0.5f * std::sin(2.0f * static_cast<float>(pi) * 220.0f * time)
-                   + deterministicNoise[i];
+        const double time = static_cast<double>(i) / 24000.0;
+        noisyA3[i] = static_cast<float>(
+            0.5 * std::sin(2.0 * pi * 220.0 * time)) + deterministicNoise[i];
     }
     const auto trackedNoisyA3 = engine.analyse(
         noisyA3.data(), noisyA3.size(), 24000.0, 0, 2, 0.0f, 50.0f,
@@ -62,14 +62,15 @@ int main()
         55.0f, 450.0f);
     ok &= check(!noiseOnly.voiced, "global-minimum fallback must still reject aperiodic noise");
 
-    std::array<float, spirit::PitchEngine::windowSize> harmonicBass {};
+    std::array<float, spirit::PitchEngine::windowSize * 2 + 2> harmonicBass {};
     for (std::size_t i = 0; i < harmonicBass.size(); ++i)
     {
-        const float time = static_cast<float>(i / sampleRate);
-        harmonicBass[i] = 0.04f * std::sin(2.0f * static_cast<float>(pi) * 110.0f * time)
-                        + 0.50f * std::sin(2.0f * static_cast<float>(pi) * 220.0f * time)
-                        + 0.25f * std::sin(2.0f * static_cast<float>(pi) * 330.0f * time)
-                        + 0.20f * std::sin(2.0f * static_cast<float>(pi) * 440.0f * time);
+        const double time = static_cast<double>(i) / sampleRate;
+        harmonicBass[i] = static_cast<float>(
+            0.04 * std::sin(2.0 * pi * 110.0 * time)
+          + 0.50 * std::sin(2.0 * pi * 220.0 * time)
+          + 0.25 * std::sin(2.0 * pi * 330.0 * time)
+          + 0.20 * std::sin(2.0 * pi * 440.0 * time));
     }
     const auto harmonicBassResult = engine.analyse(
         harmonicBass.data(), harmonicBass.size(), sampleRate, 9, 1, 0.0f, 50.0f,
