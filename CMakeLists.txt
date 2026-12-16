@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(SPIRIT_TUNE VERSION 0.1.0 LANGUAGES CXX)
+project(SPIRIT_TUNE VERSION 0.1.0 LANGUAGES C CXX)
 
 option(SPIRIT_ENABLE_EXPERIMENTAL_PSOLA_MARK_CAPTURE
        "Run the experimental pitch-mark analyser inside RealtimeTuner (CPU profiling only)" OFF)
