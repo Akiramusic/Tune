@@ -1,5 +1,9 @@
 #pragma once
 
+// The processor header pulls in RealtimeTuner/Signalsmith first, ensuring
+// Apple Accelerate headers are parsed before JuceHeader.h imports namespace juce.
+#include "PluginProcessor.h"
+
 #include <JuceHeader.h>
 #include <array>
 #include <cstddef>
