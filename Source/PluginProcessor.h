@@ -1,7 +1,10 @@
 #pragma once
 
-#include <JuceHeader.h>
+// Load Signalsmith's Apple Accelerate backend before JUCE's global namespace
+// import. RealtimeTuner.h handles that ordering for all processor consumers.
 #include "RealtimeTuner.h"
+
+#include <JuceHeader.h>
 
 class SpiritTuneAudioProcessor final : public juce::AudioProcessor
 {
