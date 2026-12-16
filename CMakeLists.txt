@@ -43,6 +43,11 @@ juce_add_plugin(SpiritTune
     COPY_PLUGIN_AFTER_BUILD FALSE
 )
 
+# Signalsmith's Accelerate backend includes legacy Apple SDK headers that
+# declare names such as Point and Component. Do not inject "using namespace
+# juce" globally from the generated JuceHeader.h.
+target_compile_definitions(SpiritTune PUBLIC DONT_SET_USING_JUCE_NAMESPACE=1)
+
 juce_generate_juce_header(SpiritTune)
 
 target_include_directories(SpiritTune PRIVATE ${signalsmith_stretch_SOURCE_DIR})
