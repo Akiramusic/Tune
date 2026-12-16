@@ -1,0 +1,151 @@
+name: Experimental PSOLA DSP regression tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "feature/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  psola-header-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify Clang toolchain
+        run: clang++ --version
+
+      - name: Fetch pinned Signalsmith dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dependencies
+          git clone --filter=blob:none --no-checkout \
+            https://github.com/Signalsmith-Audio/signalsmith-stretch.git \
+            dependencies/signalsmith-stretch
+          git -C dependencies/signalsmith-stretch fetch --depth=1 origin \
+            88061fd4eda56a2353c5d65c74aa3f4ccf76f9da
+          git -C dependencies/signalsmith-stretch checkout --detach FETCH_HEAD
+          git clone --depth=1 --branch 0.6.6 \
+            https://github.com/Signalsmith-Audio/linear.git \
+            dependencies/signalsmith-linear
+          test -f dependencies/signalsmith-stretch/signalsmith-stretch.h
+          test -f dependencies/signalsmith-linear/include/signalsmith-linear/stft.h
+
+      - name: Build isolated DSP tests with sanitizers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/psola-tests
+
+          sources=(
+            Tests/PsolaGrainSchedulerTests.cpp
+            Tests/PsolaGrainRendererTests.cpp
+            Tests/PsolaPitchMarkAdapterTests.cpp
+            Tests/PsolaMarkQualityGateTests.cpp
+            Tests/PsolaHybridTransitionTests.cpp
+            Tests/PsolaHybridLatencyTests.cpp
+            Tests/PsolaHybridPhaseProbeTests.cpp
+            Tests/PsolaShadowEngineTests.cpp
+            Tests/PitchEngineTests.cpp
+            Tests/PitchShiftQualityTests.cpp
+            Tests/VocalCorpusEvaluationTests.cpp
+            tools/vocal-corpus-eval.cpp
+            tools/vocal-psola-diagnostic.cpp
+            tools/vocal-psola-render.cpp
+            Tests/VocalCorpusRenderTests.cpp
+            tools/vocal-corpus-render.cpp
+          )
+
+          for source in "${sources[@]}"; do
+            name="$(basename "${source%.cpp}")"
+            extra_sources=()
+            extra_flags=()
+            if [[ "${source}" == "Tests/PitchEngineTests.cpp" \
+                  || "${source}" == "Tests/PitchShiftQualityTests.cpp" \
+                  || "${source}" == "Tests/VocalCorpusEvaluationTests.cpp" \
+                  || "${source}" == "tools/vocal-corpus-eval.cpp" \
+                  || "${source}" == "tools/vocal-psola-diagnostic.cpp" \
+                  || "${source}" == "tools/vocal-psola-render.cpp" \
+                  || "${source}" == "Tests/VocalCorpusRenderTests.cpp" \
+                  || "${source}" == "tools/vocal-corpus-render.cpp" ]]; then
+              extra_sources+=(Source/PitchEngine.cpp)
+            fi
+            if [[ "${source}" == "Tests/PitchShiftQualityTests.cpp" \
+                  || "${source}" == "Tests/VocalCorpusRenderTests.cpp" \
+                  || "${source}" == "tools/vocal-corpus-render.cpp" ]]; then
+              extra_flags+=(-isystem dependencies/signalsmith-stretch
+                            -isystem dependencies/signalsmith-linear/include)
+            fi
+            echo "::group::Compile ${name}"
+            clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror \
+              -fsanitize=address,undefined -fno-omit-frame-pointer \
+              "${extra_flags[@]}" "${source}" "${extra_sources[@]}" \
+              -o "build/psola-tests/${name}"
+            echo "::endgroup::"
+          done
+
+      - name: Build non-sanitized offline tools for private local-vocal validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          clang++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Werror \
+            tools/vocal-psola-render.cpp Source/PitchEngine.cpp \
+            -o build/psola-tests/vocal-psola-render-release
+          clang++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Werror \
+            tools/vocal-psola-diagnostic.cpp Source/PitchEngine.cpp \
+            -o build/psola-tests/vocal-psola-diagnostic-release
+          clang++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Werror \
+            -isystem dependencies/signalsmith-stretch \
+            -isystem dependencies/signalsmith-linear/include \
+            tools/vocal-corpus-render.cpp Source/PitchEngine.cpp \
+            -o build/psola-tests/vocal-corpus-render-release
+          clang++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Werror \
+            -isystem dependencies/signalsmith-stretch \
+            -isystem dependencies/signalsmith-linear/include \
+            Tests/PitchShiftQualityTests.cpp Source/PitchEngine.cpp \
+            -o build/psola-tests/pitch-shift-quality-release
+
+      - name: Publish offline PSOLA renderer for private local-vocal validation
+        uses: actions/upload-artifact@v4
+        with:
+          name: spirit-tune-psola-renderer-linux
+          path: |
+            build/psola-tests/vocal-psola-render-release
+            build/psola-tests/vocal-psola-diagnostic-release
+            build/psola-tests/vocal-corpus-render-release
+            build/psola-tests/pitch-shift-quality-release
+          if-no-files-found: error
+          retention-days: 2
+
+      - name: Run isolated DSP regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for executable in build/psola-tests/*; do
+            echo "::group::Run $(basename "${executable}")"
+            case "$(basename "${executable}")" in
+              vocal-psola-render)
+                ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}" --self-test
+                ;;
+              vocal-corpus-eval|vocal-psola-diagnostic|vocal-corpus-render)
+                ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}" --help
+                ;;
+              pitch-shift-quality-release)
+                "${executable}"
+                ;;
+              vocal-psola-render-release|vocal-psola-diagnostic-release|vocal-corpus-render-release)
+                "${executable}" --help
+                ;;
+              *)
+                ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 "${executable}"
+                ;;
+            esac
+            echo "::endgroup::"
+          done
