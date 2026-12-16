@@ -32,8 +32,11 @@ juce_add_plugin(SpiritTune
     COMPANY_NAME "Akira Music"
     BUNDLE_ID com.akiramusic.spirittune
     PLUGIN_MANUFACTURER_CODE Akir
-    PLUGIN_CODE SpTu
+    PLUGIN_CODE Sptu
+    PLUGIN_NAME "SPIRIT TUNE"
     PRODUCT_NAME "SPIRIT TUNE"
+    VST3_CATEGORIES Fx
+    AU_MAIN_TYPE kAudioUnitType_Effect
     DESCRIPTION "Local-first vocal tuning and creative pitch plugin"
     FORMATS AU VST3
     IS_SYNTH FALSE
