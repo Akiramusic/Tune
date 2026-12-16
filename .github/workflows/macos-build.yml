@@ -1,4 +1,4 @@
-name: macOS AU and VST3 validation
+name: macOS Tahoe AU and VST3 validation
 
 on:
   pull_request:
@@ -9,81 +9,141 @@ on:
 
 jobs:
   build-and-test:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            target_arch: arm64
-          - runner: macos-15-intel
-            target_arch: x86_64
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "26.0"
+      SPIRIT_TUNE_VERSION: "0.1.0"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Report runner architecture
-        run: |
-          echo "Runner architecture: $(uname -m)"
-          sw_vers
-          cmake --version
-
-      - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-
-      - name: Build AU, VST3 and pitch tests
-        run: cmake --build build --config Release --parallel 2
-
-      - name: Run pitch regression tests
-        run: ctest --test-dir build -C Release --output-on-failure
-
-      - name: Package AU and VST3 bundles
+      - name: Verify macOS Tahoe runner
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist
-
-          VST3_PATH="$(find build -type d -name '*.vst3' -print | sed -n '1p')"
-          AU_PATH="$(find build -type d -name '*.component' -print | sed -n '1p')"
-
-          if [[ -z "$VST3_PATH" ]]; then
-            echo "VST3 bundle was not produced by the build."
-            find build -type d -print | sort
+          sw_vers
+          macos_major="$(sw_vers -productVersion | cut -d. -f1)"
+          runner_arch="$(uname -m)"
+          echo "Runner architecture: ${runner_arch}"
+          if [[ "${macos_major}" != "26" ]]; then
+            echo "::error::This build is restricted to macOS Tahoe 26.x."
             exit 1
           fi
-
-          if [[ -z "$AU_PATH" ]]; then
-            echo "Audio Unit bundle was not produced by the build."
-            find build -type d -print | sort
+          if [[ "${runner_arch}" != "arm64" ]]; then
+            echo "::error::Expected the native Apple Silicon macOS 26 runner."
             exit 1
           fi
+          xcodebuild -version
+          cmake --version
 
-          ARCH="$(uname -m)"
-          ditto -c -k --sequesterRsrc --keepParent "$VST3_PATH" "dist/SPIRIT-TUNE-VST3-macOS-${ARCH}.zip"
-          ditto -c -k --sequesterRsrc --keepParent "$AU_PATH" "dist/SPIRIT-TUNE-AU-macOS-${ARCH}.zip"
+      - name: Configure universal Tahoe build
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build AU, VST3 and pitch tests
+        run: cmake --build build --config Release --parallel 3
+
+      - name: Run DSP and pitch regression tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Sign local bundles and verify universal architecture
+        shell: bash
+        run: |
+          set -euo pipefail
+          VST3_PATH="$(find build -type d -name '*.vst3' -print -quit)"
+          AU_PATH="$(find build -type d -name '*.component' -print -quit)"
+          test -n "${VST3_PATH}"
+          test -n "${AU_PATH}"
+
+          VST3_BINARY="${VST3_PATH}/Contents/MacOS/SPIRIT TUNE"
+          AU_BINARY="${AU_PATH}/Contents/MacOS/SPIRIT TUNE"
+          test -f "${VST3_BINARY}"
+          test -f "${AU_BINARY}"
+
+          for binary in "${VST3_BINARY}" "${AU_BINARY}"; do
+            lipo -verify_arch arm64 x86_64 "${binary}"
+            echo "Verified universal binary: ${binary}"
+            lipo -archs "${binary}"
+          done
+
+          # Ad-hoc signing makes the local bundles internally consistent.
+          # Distribution notarisation requires the publisher's private Developer ID.
+          codesign --force --deep --sign - --timestamp=none "${VST3_PATH}"
+          codesign --force --deep --sign - --timestamp=none "${AU_PATH}"
+          codesign --verify --deep --strict "${VST3_PATH}"
+          codesign --verify --deep --strict "${AU_PATH}"
+
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/VST3" "$HOME/Library/Audio/Plug-Ins/Components"
+          ditto "${VST3_PATH}" "$HOME/Library/Audio/Plug-Ins/VST3/$(basename "${VST3_PATH}")"
+          ditto "${AU_PATH}" "$HOME/Library/Audio/Plug-Ins/Components/$(basename "${AU_PATH}")"
+
+      - name: Validate VST3 and AU host compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install --cask pluginval
+          PLUGINVAL="/Applications/pluginval.app/Contents/MacOS/pluginval"
+          VST3="$HOME/Library/Audio/Plug-Ins/VST3/SPIRIT TUNE.vst3"
+          AU="$HOME/Library/Audio/Plug-Ins/Components/SPIRIT TUNE.component"
+
+          test -x "${PLUGINVAL}"
+          "${PLUGINVAL}" --strictness-level 5 --validate "${VST3}"
+          "${PLUGINVAL}" --strictness-level 5 --validate "${AU}"
+
+          # AudioComponentRegistrar indexes AU bundles from standard locations.
+          killall AudioComponentRegistrar || true
+          auval -v aufx SpTu Akir
+
+      - name: Build Tahoe installer package
+        shell: bash
+        run: |
+          set -euo pipefail
+          VST3_PATH="$HOME/Library/Audio/Plug-Ins/VST3/SPIRIT TUNE.vst3"
+          AU_PATH="$HOME/Library/Audio/Plug-Ins/Components/SPIRIT TUNE.component"
+          mkdir -p dist/pkg-root/Library/Audio/Plug-Ins/VST3
+          mkdir -p dist/pkg-root/Library/Audio/Plug-Ins/Components
+          ditto "${VST3_PATH}" "dist/pkg-root/Library/Audio/Plug-Ins/VST3/SPIRIT TUNE.vst3"
+          ditto "${AU_PATH}" "dist/pkg-root/Library/Audio/Plug-Ins/Components/SPIRIT TUNE.component"
+
+          ditto -c -k --sequesterRsrc --keepParent "${VST3_PATH}" "dist/SPIRIT-TUNE-VST3-Tahoe-Universal.zip"
+          ditto -c -k --sequesterRsrc --keepParent "${AU_PATH}" "dist/SPIRIT-TUNE-AU-Tahoe-Universal.zip"
+
+          pkgbuild \
+            --root dist/pkg-root \
+            --identifier com.akiramusic.spirittune.plugins \
+            --version "${SPIRIT_TUNE_VERSION}" \
+            --install-location / \
+            "dist/SPIRIT-TUNE-macOS-Tahoe-Universal.pkg"
 
           {
-            echo "SPIRIT TUNE macOS build"
-            echo "Architecture: ${ARCH}"
-            echo "macOS: $(sw_vers -productVersion)"
+            echo "SPIRIT TUNE — macOS Tahoe 26"
+            echo "Minimum macOS: 26.0 (Tahoe)"
+            echo "Architectures: arm64 + x86_64 (Universal)"
+            echo "Formats: VST3 + AUv2"
             echo "Commit: ${GITHUB_SHA}"
-            echo "VST3 bundle: ${VST3_PATH}"
-            echo "AU bundle: ${AU_PATH}"
+            echo "VST3: /Library/Audio/Plug-Ins/VST3/SPIRIT TUNE.vst3"
+            echo "AU: /Library/Audio/Plug-Ins/Components/SPIRIT TUNE.component"
             echo
-            echo "VST3 executable architectures:"
-            find "$VST3_PATH/Contents/MacOS" -type f -exec file {} \;
-            echo
-            echo "AU executable architectures:"
-            find "$AU_PATH/Contents/MacOS" -type f -exec file {} \;
-          } > dist/BUILD-MANIFEST.txt
+            echo "Validation: pluginval strictness 5 on VST3 and AU; auval on AU."
+            echo "Package signature: unsigned; installer may require right-click > Open."
+            echo "Plugin bundles are ad-hoc signed. Developer ID notarisation is not available in CI without the publisher's certificate."
+          } > dist/README-INSTALACION.txt
 
           ls -lh dist
 
-      - name: Upload installable macOS plugins
+      - name: Upload Tahoe installer and plugin bundles
         uses: actions/upload-artifact@v4
         with:
-          name: spirit-tune-macos-plugins-${{ matrix.target_arch }}
-          path: dist/*
+          name: spirit-tune-macos-tahoe-universal
+          path: |
+            dist/SPIRIT-TUNE-macOS-Tahoe-Universal.pkg
+            dist/SPIRIT-TUNE-VST3-Tahoe-Universal.zip
+            dist/SPIRIT-TUNE-AU-Tahoe-Universal.zip
+            dist/README-INSTALACION.txt
           if-no-files-found: error
           retention-days: 14
