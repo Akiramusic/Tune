@@ -16,7 +16,7 @@
 
 namespace
 {
-constexpr double pi = 3.14159265358979323846;
+constexpr double kPi = 3.14159265358979323846;
 
 struct RenderedAudio
 {
@@ -67,7 +67,7 @@ std::vector<float> makeSine(double sampleRate, float frequencyHz)
     std::vector<float> result(count);
     for (std::size_t i = 0; i < count; ++i)
         result[i] = 0.4f * std::sin(
-            2.0 * pi * static_cast<double>(frequencyHz)
+            2.0 * kPi * static_cast<double>(frequencyHz)
             * static_cast<double>(i) / sampleRate);
     return result;
 }
@@ -98,7 +98,7 @@ std::vector<float> makeSyntheticVowel(double sampleRate, float fundamentalHz)
                 + 0.56 * gaussian(frequency, 1280.0, 210.0)
                 + 0.30 * gaussian(frequency, 2750.0, 430.0);
             const double phase = 0.17 * harmonic;
-            sample += envelope * std::sin(2.0 * pi * frequency * time + phase);
+            sample += envelope * std::sin(2.0 * kPi * frequency * time + phase);
         }
         result[i] = static_cast<float>(0.12 * sample);
     }
@@ -229,7 +229,7 @@ double harmonicBandEnergy(const std::vector<float>& audio, double sampleRate,
         double imaginary = 0.0;
         for (std::size_t i = 0; i < count; ++i)
         {
-            const double phase = 2.0 * pi * frequency * static_cast<double>(i) / sampleRate;
+            const double phase = 2.0 * kPi * frequency * static_cast<double>(i) / sampleRate;
             const double value = audio[start + i];
             real += value * std::cos(phase);
             imaginary -= value * std::sin(phase);
@@ -346,7 +346,7 @@ int main()
     std::array<float, 1024> invertedTone {};
     for (std::size_t i = 0; i < invertedTone.size(); ++i)
         invertedTone[i] = -0.4f * std::sin(
-            2.0 * pi * 220.0 * static_cast<double>(i) / markRate);
+            2.0 * kPi * 220.0 * static_cast<double>(i) / markRate);
     const auto negativeSlopeMarks = spirit::PitchMarkAnalyzer::analyse(
         invertedTone.data(), invertedTone.size(), markRate, 220.0f, -1);
     ok &= check(negativeSlopeMarks.valid && negativeSlopeMarks.slopePolarity == -1
@@ -359,11 +359,11 @@ int main()
     {
         const double time = static_cast<double>(i) / markRate;
         harmonicVoice[i] = static_cast<float>(
-            0.035 * std::sin(2.0 * pi * 110.0 * time)
-          + 0.50 * std::sin(2.0 * pi * 220.0 * time)
-          + 0.26 * std::sin(2.0 * pi * 330.0 * time)
-          + 0.18 * std::sin(2.0 * pi * 440.0 * time)
-          + 0.08 * std::sin(2.0 * pi * 550.0 * time));
+            0.035 * std::sin(2.0 * kPi * 110.0 * time)
+          + 0.50 * std::sin(2.0 * kPi * 220.0 * time)
+          + 0.26 * std::sin(2.0 * kPi * 330.0 * time)
+          + 0.18 * std::sin(2.0 * kPi * 440.0 * time)
+          + 0.08 * std::sin(2.0 * kPi * 550.0 * time));
     }
     const auto harmonicMarks = spirit::PitchMarkAnalyzer::analyse(
         harmonicVoice.data(), harmonicVoice.size(), markRate, 110.0f);
@@ -379,7 +379,7 @@ int main()
     {
         const double progress = static_cast<double>(i) / static_cast<double>(glideVoice.size());
         const double frequency = 220.0 + 20.0 * progress;
-        glidePhase += 2.0 * pi * frequency / markRate;
+        glidePhase += 2.0 * kPi * frequency / markRate;
         glideVoice[i] = static_cast<float>(0.45 * std::sin(glidePhase)
                                          + 0.14 * std::sin(2.0 * glidePhase));
     }
