@@ -5,7 +5,7 @@
 #include <cmath>
 
 SpiritTuneAudioProcessor::SpiritTuneAudioProcessor()
-    : AudioProcessor(BusesProperties()
+    : juce::AudioProcessor(juce::AudioProcessor::BusesProperties()
         .withInput("Input", juce::AudioChannelSet::stereo(), true)
         .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       parameters(*this, nullptr, "SPIRIT_TUNE_STATE", createParameterLayout())
