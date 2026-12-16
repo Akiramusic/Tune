@@ -97,7 +97,7 @@ jobs:
 
           # AudioComponentRegistrar indexes AU bundles from standard locations.
           killall AudioComponentRegistrar || true
-          auval -v aufx SpTu Akir
+          auval -v aufx Sptu Akir
 
       - name: Build Tahoe installer package
         shell: bash
