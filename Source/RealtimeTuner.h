@@ -1,5 +1,11 @@
 #pragma once
 
+// Signalsmith may include Apple's Accelerate/CoreServices headers. Include it
+// before JuceHeader.h, whose generated umbrella header exposes the juce
+// namespace globally. This avoids collisions between legacy CoreServices
+// names (Point, Component) and JUCE's classes on macOS.
+#include "signalsmith-stretch.h"
+
 #include <JuceHeader.h>
 #include "PitchEngine.h"
 #include "PitchMotion.h"
@@ -8,7 +14,6 @@
 #include "PsolaPitchMarkAdapter.h"
 #include "PsolaPitchMarkTracker.h"
 #include "PsolaMarkQualityGate.h"
-#include "signalsmith-stretch.h"
 
 #include <array>
 #include <atomic>
